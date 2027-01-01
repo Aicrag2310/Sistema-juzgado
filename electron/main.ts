@@ -2,6 +2,7 @@ import path from 'path';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { localDb } from './db/database';
 import { hashPassword, verifyPassword } from './db/auth';
+import { normalizeCausaKey, normalizeTextKey, validateDateOrder, validateTimeOrder } from './db/validators';
 import {
   exportAudienciasExcel,
   exportCarpetasCasaExcel,
@@ -17,11 +18,13 @@ import { checkForUpdates, downloadAndInstallUpdate, getAppVersion } from './upda
 let mainWindow: BrowserWindow | null = null;
 
 function createWindow(): void {
+  const iconPath = path.join(__dirname, '..', 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
   mainWindow = new BrowserWindow({
     width: 1380,
     height: 880,
     minWidth: 1024,
     minHeight: 680,
+    icon: iconPath,
     title: 'Sistema de Gestión Judicial — Distrito XI, Colotlán, Jalisco',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -37,7 +40,7 @@ function createWindow(): void {
   }
 }
 
-function getCausaListQuery(filters: { anio?: number | null; search?: string; estado?: string }) {
+function getCausaListQuery(filters: { anio?: number | null; search?: string; estado?: string; delito?: string }) {
   const where: string[] = [];
   const params: unknown[] = [];
 
@@ -48,6 +51,10 @@ function getCausaListQuery(filters: { anio?: number | null; search?: string; est
   if (filters.estado && filters.estado !== 'TODOS') {
     where.push('c.estado = ?');
     params.push(filters.estado);
+  }
+  if (filters.delito && filters.delito.trim() && filters.delito !== 'TODOS') {
+    where.push('c.delito LIKE ?');
+    params.push(`%${filters.delito.trim()}%`);
   }
   if (filters.search && filters.search.trim()) {
     const q = `%${filters.search.trim()}%`;
@@ -66,6 +73,7 @@ function getCausaListQuery(filters: { anio?: number | null; search?: string; est
     SELECT
       c.*,
       COALESCE((SELECT GROUP_CONCAT(p.nombre_completo, '; ') FROM partes p WHERE p.causa_id = c.id AND p.rol = 'IMPUTADO'), '') AS imputados,
+      (SELECT COUNT(*) FROM partes p WHERE p.causa_id = c.id AND p.rol = 'IMPUTADO') AS num_imputados,
       COALESCE((SELECT GROUP_CONCAT(p.nombre_completo, '; ') FROM partes p WHERE p.causa_id = c.id AND p.rol = 'VICTIMA'), '') AS victimas,
       (SELECT COUNT(*) FROM audiencias a WHERE a.causa_id = c.id OR a.numero_causa = c.numero_causa) AS total_audiencias
     FROM causas c
@@ -227,7 +235,7 @@ function getModuloRows(modulo: string, filters: { search?: string; anio?: number
       p.push(like, like, like, like);
     }
     return localDb.queryAll<Record<string, unknown>>(
-      `SELECT * FROM promociones ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY fecha DESC, id DESC LIMIT 1000`,
+      `SELECT * FROM promociones ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY fecha DESC, id DESC`,
       p
     );
   }
@@ -247,9 +255,22 @@ function getModuloRows(modulo: string, filters: { search?: string; anio?: number
 
 function resolveCausaByNumber(numCausa: string, existingId?: unknown): number | null {
   if (existingId && Number(existingId) > 0) return Number(existingId);
-  if (!numCausa.trim()) return null;
-  const r = localDb.queryOne<{ id: number }>('SELECT id FROM causas WHERE UPPER(numero_causa) = UPPER(?)', [numCausa.trim()]);
-  return r?.id ?? null;
+  const key = normalizeCausaKey(numCausa);
+  if (!key) return null;
+  const exact = localDb.queryOne<{ id: number }>('SELECT id FROM causas WHERE UPPER(numero_causa) = UPPER(?)', [numCausa.trim()]);
+  if (exact) return exact.id;
+  const all = localDb.queryAll<{ id: number; numero_causa: string }>('SELECT id, numero_causa FROM causas');
+  const match = all.find((c) => normalizeCausaKey(c.numero_causa) === key);
+  return match?.id ?? null;
+}
+
+function findDuplicateCausa(numCausa: string, excludeId = 0): { id: number; numero_causa: string; delito: string; fecha_ingreso: string } | null {
+  const key = normalizeCausaKey(numCausa);
+  if (!key) return null;
+  const all = localDb.queryAll<{ id: number; numero_causa: string; delito: string; fecha_ingreso: string }>(
+    'SELECT id, numero_causa, delito, fecha_ingreso FROM causas'
+  );
+  return all.find((c) => c.id !== excludeId && normalizeCausaKey(c.numero_causa) === key) || null;
 }
 
 function registerHandlers(): void {
@@ -524,16 +545,39 @@ function registerHandlers(): void {
   });
 
   ipcMain.handle('catalogos:add', (_evt, { tipo, valor }: { tipo: string; valor: string }) => {
-    const clean = valor.trim().toUpperCase();
+    const clean = valor.trim().replace(/\s+/g, ' ').toUpperCase();
     if (!clean) return { ok: false, error: 'El valor no puede estar vacío.' };
-    localDb.run('INSERT OR IGNORE INTO catalogos (tipo, valor, activo) VALUES (?, ?, 1)', [tipo, clean]);
-    localDb.run('UPDATE catalogos SET activo = 1 WHERE tipo = ? AND valor = ?', [tipo, clean]);
+    const key = normalizeTextKey(clean);
+    const existing = localDb.queryAll<{ id: number; valor: string; activo: number }>(
+      'SELECT id, valor, activo FROM catalogos WHERE tipo = ?',
+      [tipo]
+    );
+    const dup = existing.find((row) => normalizeTextKey(row.valor) === key);
+    if (dup) {
+      if (dup.activo === 1) {
+        return { ok: false, error: `Ya existe "${dup.valor}" en este catálogo (no se permiten duplicados).` };
+      }
+      localDb.run('UPDATE catalogos SET activo = 1, valor = ? WHERE id = ?', [clean, dup.id]);
+      return { ok: true, reactivated: true };
+    }
+    localDb.run('INSERT INTO catalogos (tipo, valor, activo) VALUES (?, ?, 1)', [tipo, clean]);
     return { ok: true };
   });
 
   ipcMain.handle('catalogos:update', (_evt, { id, valor }: { id: number; valor: string }) => {
-    const clean = valor.trim().toUpperCase();
+    const clean = valor.trim().replace(/\s+/g, ' ').toUpperCase();
     if (!clean) return { ok: false, error: 'El valor no puede estar vacío.' };
+    const current = localDb.queryOne<{ tipo: string }>('SELECT tipo FROM catalogos WHERE id = ?', [id]);
+    if (!current) return { ok: false, error: 'Elemento no encontrado.' };
+    const key = normalizeTextKey(clean);
+    const siblings = localDb.queryAll<{ id: number; valor: string }>(
+      'SELECT id, valor FROM catalogos WHERE tipo = ? AND activo = 1 AND id != ?',
+      [current.tipo, id]
+    );
+    const dup = siblings.find((row) => normalizeTextKey(row.valor) === key);
+    if (dup) {
+      return { ok: false, error: `Ya existe "${dup.valor}" en este catálogo.` };
+    }
     try {
       localDb.run('UPDATE catalogos SET valor = ? WHERE id = ?', [clean, id]);
       return { ok: true };
@@ -550,8 +594,99 @@ function registerHandlers(): void {
     return { ok: true };
   });
 
+  ipcMain.handle(
+    'catalogos:merge',
+    (_evt, { tipo, sourceIds, targetValue }: { tipo: string; sourceIds: number[]; targetValue: string }) => {
+      const cleanTarget = String(targetValue || '').trim().replace(/\s+/g, ' ').toUpperCase();
+      if (!cleanTarget) return { ok: false, error: 'El nombre definitivo no puede estar vacío.' };
+      if (!Array.isArray(sourceIds) || sourceIds.length < 1) {
+        return { ok: false, error: 'Selecciona al menos un elemento para unificar.' };
+      }
+
+      const selectedRows = sourceIds
+        .map((id) => localDb.queryOne<{ id: number; valor: string }>('SELECT id, valor FROM catalogos WHERE id = ? AND tipo = ?', [id, tipo]))
+        .filter((r): r is { id: number; valor: string } => Boolean(r));
+
+      if (selectedRows.length === 0) {
+        return { ok: false, error: 'No se encontraron los elementos seleccionados.' };
+      }
+
+      localDb.createAutoBackup(`antes_unificar_${tipo}`);
+
+      const tableTargets: Record<string, Array<{ table: string; col: string }>> = {
+        juez: [
+          { table: 'causas', col: 'juez_turno' },
+          { table: 'causas', col: 'juez_vinculacion' },
+          { table: 'audiencias', col: 'juez' },
+          { table: 'apelaciones', col: 'juez' },
+          { table: 'medidas_proteccion_cateos', col: 'juez' },
+          { table: 'amparos', col: 'juez' },
+          { table: 'medidas_cautelares', col: 'juez' },
+          { table: 'ordenes', col: 'juez' },
+          { table: 'sobreseimientos', col: 'juez' },
+          { table: 'sentencias', col: 'juez' },
+        ],
+        mp: [{ table: 'audiencias', col: 'agente_mp' }],
+        municipio: [
+          { table: 'causas', col: 'municipio' },
+          { table: 'audiencias', col: 'municipio' },
+        ],
+        delito: [
+          { table: 'causas', col: 'delito' },
+          { table: 'audiencias', col: 'delito' },
+          { table: 'prision_preventiva', col: 'delito' },
+          { table: 'ordenes', col: 'delito' },
+          { table: 'sentencias', col: 'delito' },
+        ],
+        tipo_audiencia: [{ table: 'audiencias', col: 'tipo_audiencia' }],
+      };
+
+      const targets = tableTargets[tipo] || [];
+      let updatedRows = 0;
+
+      localDb.runTransaction(() => {
+        for (const src of selectedRows) {
+          const oldVal = src.valor.trim();
+          const oldUpper = oldVal.toUpperCase();
+          for (const t of targets) {
+            const countRow = localDb.queryOne<{ c: number }>(
+              `SELECT COUNT(*) as c FROM ${t.table} WHERE UPPER(TRIM(${t.col})) = ?`,
+              [oldUpper]
+            );
+            if (countRow && countRow.c > 0) {
+              localDb.rawRun(`UPDATE ${t.table} SET ${t.col} = ? WHERE UPPER(TRIM(${t.col})) = ?`, [cleanTarget, oldUpper]);
+              updatedRows += countRow.c;
+            }
+          }
+          // Desactivar el registro antiguo si su valor es distinto al definitivo
+          if (src.valor.trim().toUpperCase() !== cleanTarget) {
+            localDb.rawRun('UPDATE catalogos SET activo = 0 WHERE id = ?', [src.id]);
+          }
+        }
+
+        // Asegurar que el nombre definitivo quede activo y único en catalogos
+        const existingTarget = localDb.queryOne<{ id: number }>(
+          'SELECT id FROM catalogos WHERE tipo = ? AND UPPER(TRIM(valor)) = ?',
+          [tipo, cleanTarget]
+        );
+        if (existingTarget) {
+          localDb.rawRun('UPDATE catalogos SET valor = ?, activo = 1 WHERE id = ?', [cleanTarget, existingTarget.id]);
+        } else {
+          localDb.rawRun('INSERT INTO catalogos (tipo, valor, activo) VALUES (?, ?, 1)', [tipo, cleanTarget]);
+        }
+      });
+
+      return { ok: true, updatedRows, mergedCount: selectedRows.length, targetValue: cleanTarget };
+    }
+  );
+
   // === CAUSAS ===
   ipcMain.handle('causas:list', (_evt, filters) => getCausaListQuery(filters || {}));
+
+  ipcMain.handle('causas:checkDuplicate', (_evt, { numeroCausa, excludeId }: { numeroCausa: string; excludeId?: number }) => {
+    const dup = findDuplicateCausa(numeroCausa, Number(excludeId || 0));
+    return dup ? { exists: true, causa: dup } : { exists: false };
+  });
 
   ipcMain.handle('causas:get', (_evt, id: number) => {
     const causa = localDb.queryOne('SELECT * FROM causas WHERE id = ?', [id]);
@@ -589,8 +724,41 @@ function registerHandlers(): void {
 
   ipcMain.handle('causas:save', (_evt, payload: { causa: Record<string, unknown>; partes: Record<string, unknown>[] }) => {
     const c = payload.causa;
-    const numCausa = String(c.numero_causa || '').trim();
+    const numCausa = String(c.numero_causa || '').trim().replace(/\s*\/\s*/g, '/');
     if (!numCausa) return { ok: false, error: 'El número de Causa Penal es obligatorio (ej. 03/2026).' };
+    const currentId = Number(c.id || 0);
+
+    // Validar causa duplicada (incluyendo equivalentes como 3/2026 vs 03/2026)
+    const dupCausa = findDuplicateCausa(numCausa, currentId);
+    if (dupCausa) {
+      return {
+        ok: false,
+        error: `La Causa Penal "${dupCausa.numero_causa}" ya existe (Delito: ${dupCausa.delito || 'Sin delito'}, Ingreso: ${dupCausa.fecha_ingreso || '—'}). Búscala para editarla en lugar de crearla de nuevo.`,
+      };
+    }
+
+    // Validar fechas coherentes
+    const errFechaConc = validateDateOrder(c.fecha_ingreso, c.fecha_conclusion, 'fecha de ingreso', 'fecha de conclusión');
+    if (errFechaConc) return { ok: false, error: errFechaConc };
+
+    // Validar partes duplicadas dentro de la misma causa
+    const seenPartes = new Set<string>();
+    for (const p of payload.partes || []) {
+      const nombreCompleto = String(
+        p.nombre_completo || [p.nombre, p.apellido_paterno, p.apellido_materno].filter(Boolean).join(' ')
+      ).trim();
+      if (!nombreCompleto) continue;
+      const rol = p.rol === 'VICTIMA' ? 'VICTIMA' : 'IMPUTADO';
+      const pKey = `${rol}:${normalizeTextKey(nombreCompleto)}`;
+      if (seenPartes.has(pKey)) {
+        return {
+          ok: false,
+          error: `La persona "${nombreCompleto}" está repetida como ${rol} dentro de esta misma causa.`,
+        };
+      }
+      seenPartes.add(pKey);
+    }
+
     const anioMatch = numCausa.match(/\/(\d{4})$/);
     const anio = Number(c.anio) || (anioMatch ? parseInt(anioMatch[1], 10) : new Date().getFullYear());
 
@@ -675,12 +843,36 @@ function registerHandlers(): void {
   ipcMain.handle('audiencias:list', (_evt, filters) => getAudienciasQuery(filters || {}));
 
   ipcMain.handle('audiencias:save', (_evt, a: Record<string, unknown>) => {
-    const numCausa = String(a.numero_causa || '').trim();
+    const numCausa = String(a.numero_causa || '').trim().replace(/\s*\/\s*/g, '/');
     const fecha = String(a.fecha || '').trim();
     const tipoAud = String(a.tipo_audiencia || '').trim();
     if (!numCausa || !fecha || !tipoAud) {
       return { ok: false, error: 'Causa, Fecha y Tipo de Audiencia son obligatorios.' };
     }
+    const timeErr = validateTimeOrder(a.hora_inicio, a.hora_fin, 'hora de inicio real', 'hora final real');
+    if (timeErr) return { ok: false, error: timeErr };
+
+    const curId = Number(a.id || 0);
+    const causaKey = normalizeCausaKey(numCausa);
+    const tipoKey = normalizeTextKey(tipoAud);
+    const horaProg = String(a.hora_programada || '').trim();
+    const sameDay = localDb.queryAll<{ id: number; numero_causa: string; tipo_audiencia: string; hora_programada: string }>(
+      'SELECT id, numero_causa, tipo_audiencia, hora_programada FROM audiencias WHERE fecha = ? AND id != ?',
+      [fecha, curId]
+    );
+    const dupAud = sameDay.find(
+      (r) =>
+        normalizeCausaKey(r.numero_causa) === causaKey &&
+        normalizeTextKey(r.tipo_audiencia) === tipoKey &&
+        String(r.hora_programada || '').trim() === horaProg
+    );
+    if (dupAud) {
+      return {
+        ok: false,
+        error: `Ya existe una audiencia de "${tipoAud}" registrada para la Causa ${dupAud.numero_causa} el ${fecha}${horaProg ? ` a las ${horaProg}` : ''}.`,
+      };
+    }
+
     const anio = parseInt(fecha.slice(0, 4), 10) || new Date().getFullYear();
     const causaId = resolveCausaByNumber(numCausa, a.causa_id);
     const params = [
@@ -771,13 +963,30 @@ function registerHandlers(): void {
   ipcMain.handle(
     'seguimiento:save',
     (_evt, { tipo, payload }: { tipo: 'cierres' | 'apelaciones' | 'proteccion' | 'amparos'; payload: Record<string, unknown> }) => {
-      const numCausa = String(payload.numero_causa || '').trim();
+      const numCausa = String(payload.numero_causa || '').trim().replace(/\s*\/\s*/g, '/');
       const causaId = resolveCausaByNumber(numCausa, payload.causa_id);
       const id = Number(payload.id || 0);
+      const causaKey = normalizeCausaKey(numCausa);
 
       if (tipo === 'cierres') {
         if (!numCausa || !payload.fecha_inicio || !payload.fecha_fenece) {
           return { ok: false, error: 'Causa, Fecha de Inicio y Fenece son obligatorias.' };
+        }
+        const dErr = validateDateOrder(payload.fecha_inicio, payload.fecha_fenece, 'fecha de inicio', 'fecha que fenece');
+        if (dErr) return { ok: false, error: dErr };
+        const existing = localDb.queryAll<{ id: number; numero_causa: string; fecha_inicio: string; fecha_fenece: string }>(
+          'SELECT id, numero_causa, fecha_inicio, fecha_fenece FROM cierres_investigacion WHERE id != ?',
+          [id]
+        );
+        if (
+          existing.some(
+            (r) =>
+              normalizeCausaKey(r.numero_causa) === causaKey &&
+              r.fecha_inicio === String(payload.fecha_inicio) &&
+              r.fecha_fenece === String(payload.fecha_fenece)
+          )
+        ) {
+          return { ok: false, error: `Ya existe un Cierre de Investigación para la Causa ${numCausa} con las mismas fechas.` };
         }
         const vals = [
           causaId, numCausa, payload.fecha || payload.fecha_inicio, Number(payload.plazo_meses || 0),
@@ -793,6 +1002,20 @@ function registerHandlers(): void {
       }
       if (tipo === 'apelaciones') {
         if (!numCausa || !payload.fecha) return { ok: false, error: 'Causa y Fecha son obligatorias.' };
+        const existing = localDb.queryAll<{ id: number; numero_causa: string; fecha: string; solicita: string; motivo: string }>(
+          'SELECT id, numero_causa, fecha, solicita, motivo FROM apelaciones WHERE fecha = ? AND id != ?',
+          [payload.fecha, id]
+        );
+        if (
+          existing.some(
+            (r) =>
+              normalizeCausaKey(r.numero_causa) === causaKey &&
+              normalizeTextKey(r.solicita) === normalizeTextKey(payload.solicita) &&
+              normalizeTextKey(r.motivo) === normalizeTextKey(payload.motivo)
+          )
+        ) {
+          return { ok: false, error: `Ya existe esa apelación registrada para la Causa ${numCausa} en esa fecha.` };
+        }
         const vals = [causaId, numCausa, payload.fecha, payload.solicita || '', payload.juez || '', payload.motivo || '', payload.estatus || 'EN TRÁMITE', payload.observaciones || ''];
         if (id > 0) {
           localDb.run(`UPDATE apelaciones SET causa_id=?, numero_causa=?, fecha=?, solicita=?, juez=?, motivo=?, estatus=?, observaciones=? WHERE id=?`, [...vals, id]);
@@ -803,8 +1026,23 @@ function registerHandlers(): void {
       }
       if (tipo === 'proteccion') {
         if (!numCausa || !payload.fecha) return { ok: false, error: 'Causa y Fecha son obligatorias.' };
+        const subtipo = String(payload.subtipo || 'MEDIDA_PROTECCION');
+        const existing = localDb.queryAll<{ id: number; numero_causa: string; subtipo: string; imputado: string }>(
+          'SELECT id, numero_causa, subtipo, imputado FROM medidas_proteccion_cateos WHERE fecha = ? AND id != ?',
+          [payload.fecha, id]
+        );
+        if (
+          existing.some(
+            (r) =>
+              normalizeCausaKey(r.numero_causa) === causaKey &&
+              r.subtipo === subtipo &&
+              normalizeTextKey(r.imputado) === normalizeTextKey(payload.imputado)
+          )
+        ) {
+          return { ok: false, error: `Ya existe un registro idéntico para la Causa ${numCausa} en la fecha ${payload.fecha}.` };
+        }
         const vals = [
-          causaId, numCausa, payload.subtipo || 'MEDIDA_PROTECCION', payload.fecha, payload.articulo || '',
+          causaId, numCausa, subtipo, payload.fecha, payload.articulo || '',
           payload.imputado || '', payload.victima || '', payload.juez || '', payload.situacion || 'OTORGADA',
           payload.tipo_medida || '', payload.duracion || '', payload.protocolo || '', payload.observaciones || '',
         ];
@@ -817,10 +1055,27 @@ function registerHandlers(): void {
       }
       const fechaStr = String(payload.fecha || '');
       if (!fechaStr) return { ok: false, error: 'La fecha es obligatoria.' };
+      const numExp = String(payload.numero_expediente || '').trim();
+      if (numExp) {
+        const existing = localDb.queryAll<{ id: number; tipo: string; numero_expediente: string; fecha: string }>(
+          'SELECT id, tipo, numero_expediente, fecha FROM amparos WHERE id != ?',
+          [id]
+        );
+        if (
+          existing.some(
+            (r) =>
+              normalizeTextKey(r.tipo) === normalizeTextKey(payload.tipo || 'AMPARO') &&
+              normalizeCausaKey(r.numero_expediente) === normalizeCausaKey(numExp) &&
+              r.fecha === fechaStr
+          )
+        ) {
+          return { ok: false, error: `Ya existe el expediente ${numExp} registrado en la fecha ${fechaStr}.` };
+        }
+      }
       const anio = parseInt(fechaStr.slice(0, 4), 10) || new Date().getFullYear();
       const meses = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
       const mes = meses[parseInt(fechaStr.slice(5, 7), 10) - 1] || '';
-      const vals = [causaId, numCausa, fechaStr, anio, mes, payload.tipo || 'AMPARO', payload.numero_expediente || '', payload.juez || '', payload.motivo || '', payload.estatus || 'EN TRÁMITE', payload.observaciones || ''];
+      const vals = [causaId, numCausa, fechaStr, anio, mes, payload.tipo || 'AMPARO', numExp, payload.juez || '', payload.motivo || '', payload.estatus || 'EN TRÁMITE', payload.observaciones || ''];
       if (id > 0) {
         localDb.run(`UPDATE amparos SET causa_id=?, numero_causa=?, fecha=?, anio=?, mes=?, tipo=?, numero_expediente=?, juez=?, motivo=?, estatus=?, observaciones=? WHERE id=?`, [...vals, id]);
       } else {
@@ -841,11 +1096,21 @@ function registerHandlers(): void {
 
   ipcMain.handle('modulos:save', (_evt, { modulo, payload }: { modulo: string; payload: Record<string, unknown> }) => {
     const id = Number(payload.id || 0);
-    const numCausa = String(payload.numero_causa || payload.numero_expediente || '').trim();
+    const numCausa = String(payload.numero_causa || payload.numero_expediente || '').trim().replace(/\s*\/\s*/g, '/');
     const causaId = resolveCausaByNumber(numCausa, payload.causa_id);
+    const causaKey = normalizeCausaKey(numCausa);
 
     if (modulo === 'medidas_cautelares') {
       if (!numCausa) return { ok: false, error: 'La Causa Penal es obligatoria.' };
+      const dErr = validateDateOrder(payload.fecha_inicio, payload.fecha_fenece, 'fecha de inicio', 'fecha en que fenecen');
+      if (dErr) return { ok: false, error: dErr };
+      const existing = localDb.queryAll<{ id: number; numero_causa: string; imputado: string; fecha: string }>(
+        'SELECT id, numero_causa, imputado, fecha FROM medidas_cautelares WHERE fecha = ? AND id != ?',
+        [payload.fecha || '', id]
+      );
+      if (existing.some((r) => normalizeCausaKey(r.numero_causa) === causaKey && normalizeTextKey(r.imputado) === normalizeTextKey(payload.imputado))) {
+        return { ok: false, error: `Ya existen Medidas Cautelares registradas para la Causa ${numCausa} y ese imputado en la misma fecha.` };
+      }
       const fracs = Array.isArray(payload.fracciones) ? JSON.stringify(payload.fracciones) : String(payload.fracciones_json || '[]');
       const vals = [causaId, numCausa, payload.carpeta_investigacion || '', payload.fecha || '', payload.imputado || '', payload.juez || '', fracs, payload.tiempo || '', payload.fecha_inicio || '', payload.fecha_fenece || '', payload.situacion_actual || 'VIGENTE', payload.observaciones || ''];
       if (id > 0) localDb.run(`UPDATE medidas_cautelares SET causa_id=?, numero_causa=?, carpeta_investigacion=?, fecha=?, imputado=?, juez=?, fracciones_json=?, tiempo=?, fecha_inicio=?, fecha_fenece=?, situacion_actual=?, observaciones=? WHERE id=?`, [...vals, id]);
@@ -855,6 +1120,15 @@ function registerHandlers(): void {
 
     if (modulo === 'prision_preventiva') {
       if (!numCausa) return { ok: false, error: 'La Causa Penal es obligatoria.' };
+      const dErr = validateDateOrder(payload.fecha_inicio, payload.fecha_fenece, 'fecha de inicio', 'fecha que fenece');
+      if (dErr) return { ok: false, error: dErr };
+      const existing = localDb.queryAll<{ id: number; numero_causa: string; imputado: string; fecha_inicio: string }>(
+        'SELECT id, numero_causa, imputado, fecha_inicio FROM prision_preventiva WHERE fecha_inicio = ? AND id != ?',
+        [payload.fecha_inicio || '', id]
+      );
+      if (existing.some((r) => normalizeCausaKey(r.numero_causa) === causaKey && normalizeTextKey(r.imputado) === normalizeTextKey(payload.imputado))) {
+        return { ok: false, error: `Ya existe un registro de Prisión Preventiva para la Causa ${numCausa} y ese imputado con la misma fecha de inicio.` };
+      }
       const vals = [causaId, numCausa, payload.carpeta_investigacion || '', payload.fecha || payload.fecha_inicio || '', payload.imputado || '', payload.delito || '', payload.tipo_prision || 'OFICIOSA', payload.tiempo || '', payload.fecha_inicio || '', payload.fecha_fenece || '', payload.estatus || 'VIGENTE', payload.observaciones || ''];
       if (id > 0) localDb.run(`UPDATE prision_preventiva SET causa_id=?, numero_causa=?, carpeta_investigacion=?, fecha=?, imputado=?, delito=?, tipo_prision=?, tiempo=?, fecha_inicio=?, fecha_fenece=?, estatus=?, observaciones=? WHERE id=?`, [...vals, id]);
       else localDb.run(`INSERT INTO prision_preventiva (causa_id, numero_causa, carpeta_investigacion, fecha, imputado, delito, tipo_prision, tiempo, fecha_inicio, fecha_fenece, estatus, observaciones) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, vals);
@@ -863,6 +1137,15 @@ function registerHandlers(): void {
 
     if (modulo === 'suspension_condicional') {
       if (!numCausa) return { ok: false, error: 'La Causa Penal es obligatoria.' };
+      const dErr = validateDateOrder(payload.fecha_inicio, payload.fecha_fenece, 'fecha de inicio', 'fecha que fenece');
+      if (dErr) return { ok: false, error: dErr };
+      const existing = localDb.queryAll<{ id: number; numero_causa: string; imputado: string; fecha: string }>(
+        'SELECT id, numero_causa, imputado, fecha FROM suspension_condicional WHERE fecha = ? AND id != ?',
+        [payload.fecha || '', id]
+      );
+      if (existing.some((r) => normalizeCausaKey(r.numero_causa) === causaKey && normalizeTextKey(r.imputado) === normalizeTextKey(payload.imputado))) {
+        return { ok: false, error: `Ya existe una Suspensión Condicional registrada para la Causa ${numCausa} y ese imputado en la misma fecha.` };
+      }
       const conds = Array.isArray(payload.condiciones) ? JSON.stringify(payload.condiciones) : String(payload.condiciones_json || '[]');
       const vals = [causaId, numCausa, payload.carpeta_investigacion || '', payload.fecha || '', payload.imputado || '', conds, payload.tiempo || '', payload.fecha_inicio || '', payload.fecha_fenece || '', payload.situacion || 'VIGENTE', payload.observaciones || ''];
       if (id > 0) localDb.run(`UPDATE suspension_condicional SET causa_id=?, numero_causa=?, carpeta_investigacion=?, fecha=?, imputado=?, condiciones_json=?, tiempo=?, fecha_inicio=?, fecha_fenece=?, situacion=?, observaciones=? WHERE id=?`, [...vals, id]);
@@ -872,7 +1155,24 @@ function registerHandlers(): void {
 
     if (modulo === 'ordenes_aprehension' || modulo === 'ordenes_comparecencia') {
       if (!numCausa) return { ok: false, error: 'La Causa Penal es obligatoria.' };
+      const dErr = validateDateOrder(payload.fecha_recepcion, payload.fecha_resolucion, 'fecha de recepción', 'fecha de resolución');
+      if (dErr) return { ok: false, error: dErr };
       const tipoOrden = modulo === 'ordenes_aprehension' ? 'APREHENSION' : 'COMPARECENCIA';
+      const fRef = String(payload.fecha_recepcion || payload.fecha || '');
+      const existing = localDb.queryAll<{ id: number; numero_causa: string; nombre: string; fecha_recepcion: string; fecha: string }>(
+        'SELECT id, numero_causa, nombre, fecha_recepcion, fecha FROM ordenes WHERE tipo_orden = ? AND id != ?',
+        [tipoOrden, id]
+      );
+      if (
+        existing.some(
+          (r) =>
+            normalizeCausaKey(r.numero_causa) === causaKey &&
+            normalizeTextKey(r.nombre) === normalizeTextKey(payload.nombre) &&
+            (r.fecha_recepcion || r.fecha) === fRef
+        )
+      ) {
+        return { ok: false, error: `Ya existe una orden de ${tipoOrden.toLowerCase()} registrada para la Causa ${numCausa} y esa persona en la fecha ${fRef}.` };
+      }
       const vals = [
         causaId, numCausa, tipoOrden, payload.fecha || payload.fecha_recepcion || '', payload.nombre || '', payload.delito || '',
         payload.fecha_recepcion || '', payload.hora_recepcion || '', payload.fecha_resolucion || '', payload.hora_resolucion || '',
@@ -885,6 +1185,17 @@ function registerHandlers(): void {
 
     if (modulo === 'sobreseimientos') {
       if (!numCausa || !payload.fecha) return { ok: false, error: 'Causa y Fecha son obligatorias.' };
+      const existing = localDb.queryAll<{ id: number; numero_causa: string; fecha: string; tipo: string }>(
+        'SELECT id, numero_causa, fecha, tipo FROM sobreseimientos WHERE id != ?',
+        [id]
+      );
+      const dupTotal = existing.find((r) => normalizeCausaKey(r.numero_causa) === causaKey && r.tipo === 'TOTAL' && String(payload.tipo || 'TOTAL') === 'TOTAL');
+      if (dupTotal) {
+        return { ok: false, error: `La Causa ${numCausa} ya tiene un Sobreseimiento TOTAL registrado (fecha ${dupTotal.fecha}).` };
+      }
+      if (existing.some((r) => normalizeCausaKey(r.numero_causa) === causaKey && r.fecha === String(payload.fecha))) {
+        return { ok: false, error: `Ya existe un sobreseimiento para la Causa ${numCausa} en esa misma fecha.` };
+      }
       const vals = [causaId, numCausa, payload.fecha, payload.via || 'EN AUDIENCIA', payload.tipo || 'TOTAL', payload.juez || '', payload.motivo || '', payload.observaciones || ''];
       if (id > 0) localDb.run(`UPDATE sobreseimientos SET causa_id=?, numero_causa=?, fecha=?, via=?, tipo=?, juez=?, motivo=?, observaciones=? WHERE id=?`, [...vals, id]);
       else {
@@ -898,6 +1209,20 @@ function registerHandlers(): void {
 
     if (modulo === 'sentencias') {
       if (!numCausa || !payload.fecha) return { ok: false, error: 'Causa y Fecha son obligatorias.' };
+      const existing = localDb.queryAll<{ id: number; numero_causa: string; fecha: string; imputado: string; tipo_procedimiento: string }>(
+        'SELECT id, numero_causa, fecha, imputado, tipo_procedimiento FROM sentencias WHERE fecha = ? AND id != ?',
+        [payload.fecha, id]
+      );
+      if (
+        existing.some(
+          (r) =>
+            normalizeCausaKey(r.numero_causa) === causaKey &&
+            normalizeTextKey(r.imputado) === normalizeTextKey(payload.imputado) &&
+            normalizeTextKey(r.tipo_procedimiento) === normalizeTextKey(payload.tipo_procedimiento || 'PROCEDIMIENTO ABREVIADO')
+        )
+      ) {
+        return { ok: false, error: `Ya existe una Sentencia registrada para la Causa ${numCausa} y ese imputado en la misma fecha.` };
+      }
       const vals = [
         causaId, numCausa, payload.carpeta_investigacion || '', payload.fecha, payload.delito || '', payload.fundamento_legal || '',
         payload.tipo_procedimiento || 'PROCEDIMIENTO ABREVIADO', payload.juez || '', payload.imputado || '', payload.victima || '',
@@ -916,6 +1241,21 @@ function registerHandlers(): void {
 
     if (modulo === 'promociones') {
       if (!payload.numero_expediente || !payload.fecha) return { ok: false, error: 'Número de expediente y Fecha son obligatorios.' };
+      const existing = localDb.queryAll<{ id: number; tipo_expediente: string; numero_expediente: string; hora_recepcion: string; promovente: string }>(
+        'SELECT id, tipo_expediente, numero_expediente, hora_recepcion, promovente FROM promociones WHERE fecha = ? AND id != ?',
+        [payload.fecha, id]
+      );
+      if (
+        existing.some(
+          (r) =>
+            normalizeTextKey(r.tipo_expediente) === normalizeTextKey(payload.tipo_expediente || 'CAUSA') &&
+            normalizeCausaKey(r.numero_expediente) === normalizeCausaKey(payload.numero_expediente) &&
+            String(r.hora_recepcion || '').trim() === String(payload.hora_recepcion || '').trim() &&
+            normalizeTextKey(r.promovente) === normalizeTextKey(payload.promovente)
+        )
+      ) {
+        return { ok: false, error: `Ya existe esa promoción registrada para el expediente ${payload.numero_expediente} en esa misma fecha y hora.` };
+      }
       const vals = [causaId, payload.tipo_expediente || 'CAUSA', payload.numero_expediente, payload.fecha, payload.hora_recepcion || '', payload.promovente || '', payload.observaciones || ''];
       if (id > 0) localDb.run(`UPDATE promociones SET causa_id=?, tipo_expediente=?, numero_expediente=?, fecha=?, hora_recepcion=?, promovente=?, observaciones=? WHERE id=?`, [...vals, id]);
       else localDb.run(`INSERT INTO promociones (causa_id, tipo_expediente, numero_expediente, fecha, hora_recepcion, promovente, observaciones) VALUES (?,?,?,?,?,?,?)`, vals);
@@ -924,8 +1264,24 @@ function registerHandlers(): void {
 
     // inventario
     if (!payload.descripcion) return { ok: false, error: 'La descripción del bien es obligatoria.' };
+    const cod = String(payload.codigo || '').trim();
+    const serie = String(payload.num_serie || '').trim();
+    if (cod || serie) {
+      const allInv = localDb.queryAll<{ id: number; descripcion: string; codigo: string; num_serie: string }>(
+        'SELECT id, descripcion, codigo, num_serie FROM inventario WHERE id != ?',
+        [id]
+      );
+      if (cod) {
+        const dupCod = allInv.find((r) => normalizeTextKey(r.codigo) === normalizeTextKey(cod));
+        if (dupCod) return { ok: false, error: `El código "${cod}" ya pertenece a otro bien: "${dupCod.descripcion}".` };
+      }
+      if (serie) {
+        const dupSer = allInv.find((r) => normalizeTextKey(r.num_serie) === normalizeTextKey(serie));
+        if (dupSer) return { ok: false, error: `El número de serie "${serie}" ya pertenece a otro bien: "${dupSer.descripcion}".` };
+      }
+    }
     const vals = [
-      Number(payload.num || 0), payload.descripcion, payload.codigo || '', payload.num_serie || '', payload.marca || '',
+      Number(payload.num || 0), payload.descripcion, cod, serie, payload.marca || '',
       payload.modelo || '', payload.estado_actual || 'BUENO', payload.ubicacion || '', payload.resguardo_actual || '',
       payload.consignado_a || '', payload.responsable || '',
     ];

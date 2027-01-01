@@ -3,6 +3,8 @@ import { FileSpreadsheet, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { CatalogItem, Causa } from '../types';
 import { Modal } from '../components/Modal';
 import { CatalogInput } from '../components/CatalogInput';
+import { Pagination, usePagination } from '../components/Pagination';
+import { getDynamicYearOptions } from '../utils/years';
 
 type TabKey = 'medidas_cautelares' | 'prision_preventiva' | 'suspension_condicional';
 
@@ -206,7 +208,12 @@ export const MedidasPage: React.FC<{ notify: (type: 'success' | 'error', text: s
     );
   };
 
-  const years = ['TODOS', '2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019'];
+  const years = getDynamicYearOptions(2019, true);
+  const { page, setPage, pageSize, setPageSize, totalItems, paginatedItems } = usePagination(
+    rows,
+    25,
+    `${tab}|${anioFilter}|${search}`
+  );
 
   return (
     <div className="space-y-5">
@@ -289,7 +296,7 @@ export const MedidasPage: React.FC<{ notify: (type: 'success' | 'error', text: s
                   </td>
                 </tr>
               ) : (
-                rows.map((r) => {
+                paginatedItems.map((r) => {
                   const id = Number(r.id);
                   const statusStr = String(r.situacion_actual || r.estatus || r.situacion || 'VIGENTE');
                   let codes: string[] = [];
@@ -337,6 +344,13 @@ export const MedidasPage: React.FC<{ notify: (type: 'success' | 'error', text: s
             </tbody>
           </table>
         </div>
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          totalItems={totalItems}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+        />
       </div>
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={form.id ? 'Editar Registro' : 'Nuevo Registro'} size="xl">

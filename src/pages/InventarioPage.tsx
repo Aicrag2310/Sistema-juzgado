@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { FileSpreadsheet, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { Pagination, usePagination } from '../components/Pagination';
 
 export const InventarioPage: React.FC<{ notify: (type: 'success' | 'error', text: string) => void }> = ({ notify }) => {
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
@@ -38,6 +39,8 @@ export const InventarioPage: React.FC<{ notify: (type: 'success' | 'error', text
     const res = await window.api.exportExcel.modulo('inventario', { search });
     if (res.ok) notify('success', `Excel de Inventario guardado (${res.count} bienes).`);
   };
+
+  const { page, setPage, pageSize, setPageSize, totalItems, paginatedItems } = usePagination(rows, 25, search);
 
   return (
     <div className="space-y-5">
@@ -85,7 +88,7 @@ export const InventarioPage: React.FC<{ notify: (type: 'success' | 'error', text
               {rows.length === 0 ? (
                 <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400">Sin bienes registrados.</td></tr>
               ) : (
-                rows.map((r) => (
+                paginatedItems.map((r) => (
                   <tr key={Number(r.id)} className="hover:bg-slate-50">
                     <td className="px-4 py-3 font-semibold text-slate-800">{String(r.descripcion || '')}</td>
                     <td className="px-4 py-3 text-xs">
@@ -108,6 +111,13 @@ export const InventarioPage: React.FC<{ notify: (type: 'success' | 'error', text
             </tbody>
           </table>
         </div>
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          totalItems={totalItems}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+        />
       </div>
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={form.id ? 'Editar Bien' : 'Nuevo Bien'} size="lg">

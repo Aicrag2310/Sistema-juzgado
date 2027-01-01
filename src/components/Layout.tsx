@@ -7,13 +7,13 @@ import {
   FolderSearch,
   Gavel,
   HardDriveDownload,
+  HelpCircle,
   Home,
   ListChecks,
   LogOut,
   Package,
   PanelLeftClose,
   PanelLeftOpen,
-  Scale,
   Search,
   Settings,
   ShieldAlert,
@@ -44,6 +44,7 @@ const NAV_ITEMS: Array<{ id: PageRoute; label: string; icon: React.FC<{ classNam
   { id: 'catalogos', label: 'Catálogos y Jueces', icon: ListChecks },
   { id: 'respaldos', label: 'Respaldos e Importar Excel', icon: HardDriveDownload },
   { id: 'configuracion', label: 'Configuración', icon: Settings },
+  { id: 'tutorial', label: 'Tutorial / Ayuda', icon: HelpCircle },
 ];
 
 export const Layout: React.FC<LayoutProps> = ({
@@ -115,8 +116,8 @@ export const Layout: React.FC<LayoutProps> = ({
       >
         <div className="flex w-64 items-center justify-between border-b border-white/10 px-4 py-4">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
-              <Scale className="h-5 w-5 text-white" />
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center">
+              <img src="./logo.png" alt="FSGA" className="h-full w-full object-contain drop-shadow-sm" />
             </div>
             <div className="min-w-0">
               <p className="truncate text-sm font-bold leading-tight">Juzgado Penal XI</p>

@@ -248,91 +248,91 @@ export async function importExcelsFromFolder(folderPath: string, password: strin
           const idxForma = hRow.findIndex((h) => h.includes('FORMA DE INICIO'));
           const idxObs = hRow.findIndex((h) => h.includes('OBSERVACIONES'));
 
+          let currentCausaId: number | null = null;
+          const insertParteIfMissing = (
+            causaId: number,
+            rol: 'IMPUTADO' | 'VICTIMA',
+            baseIdx: number,
+            row: unknown[]
+          ) => {
+            if (baseIdx < 0) return;
+            const nameRaw = normStr(row[baseIdx]);
+            if (!nameRaw || nameRaw === 'Q.Q.R.R.' || nameRaw === '0' || nameRaw === '-') return;
+            const upperName = nameRaw.toUpperCase();
+            const existingPartes = localDb.queryAll<{ nombre_completo: string }>(
+              'SELECT nombre_completo FROM partes WHERE causa_id = ? AND rol = ?',
+              [causaId, rol]
+            );
+            const normTarget = normHeader(upperName);
+            if (existingPartes.some((p) => normHeader(p.nombre_completo) === normTarget)) return;
+
+            localDb.rawRun(
+              `INSERT INTO partes (causa_id, rol, nombre_completo, sexo, grupo_indigena, edad, menor_edad, estado_civil, fecha_nacimiento, lugar_nacimiento, ocupacion, escolaridad)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+              [
+                causaId,
+                rol,
+                upperName,
+                normStr(row[baseIdx + 1]),
+                normStr(row[baseIdx + 2]),
+                normStr(row[baseIdx + 3]),
+                normStr(row[baseIdx + 4]) || 'NO',
+                normStr(row[baseIdx + 5]),
+                excelDateToIso(row[baseIdx + 6]),
+                normStr(row[baseIdx + 7]),
+                normStr(row[baseIdx + 8]),
+                normStr(row[baseIdx + 9]),
+              ]
+            );
+            counts.partes++;
+          };
+
           for (let i = hdr.idx + 1; i < sh.rows.length; i++) {
             const r = sh.rows[i];
             const numCausa = normStr(r[idxCausa >= 0 ? idxCausa : 0]);
-            if (!isLikelyCausa(numCausa)) continue;
-            const key = numCausa.toUpperCase();
-            if (causaCache.has(key)) continue;
 
-            const yrM = numCausa.match(/\/(\d{4})$/);
-            const anio = yrM ? parseInt(yrM[1], 10) : sheetYear;
-            const mun = idxMun >= 0 ? normStr(r[idxMun]) : '';
-            const juez = idxJuez >= 0 ? normStr(r[idxJuez]) : '';
-            const delito = idxDelito >= 0 ? normStr(r[idxDelito]) : '';
+            if (isLikelyCausa(numCausa)) {
+              const key = numCausa.toUpperCase();
+              if (causaCache.has(key)) {
+                currentCausaId = causaCache.get(key)!;
+              } else {
+                const yrM = numCausa.match(/\/(\d{4})$/);
+                const anio = yrM ? parseInt(yrM[1], 10) : sheetYear;
+                const mun = idxMun >= 0 ? normStr(r[idxMun]) : '';
+                const juez = idxJuez >= 0 ? normStr(r[idxJuez]) : '';
+                const delito = idxDelito >= 0 ? normStr(r[idxDelito]) : '';
 
-            const causaId = localDb.rawRun(
-              `INSERT INTO causas (numero_causa, anio, carpeta_investigacion, fecha_ingreso, fecha_turno, municipio, juez_turno, delito, fundamento_legal, num_delitos, forma_inicio, observaciones)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-              [
-                numCausa,
-                anio,
-                idxCI >= 0 ? normStr(r[idxCI]) : '',
-                idxIngreso >= 0 ? excelDateToIso(r[idxIngreso]) : '',
-                idxTurno >= 0 ? excelDateToIso(r[idxTurno]) : '',
-                mun,
-                juez,
-                delito,
-                idxFund >= 0 ? normStr(r[idxFund]) : '',
-                idxNumDel >= 0 ? parseInt(normStr(r[idxNumDel]), 10) || 1 : 1,
-                idxForma >= 0 ? normStr(r[idxForma]) || 'SIN DETENIDO' : 'SIN DETENIDO',
-                idxObs >= 0 ? normStr(r[idxObs]) : '',
-              ]
-            );
-            causaCache.set(key, causaId);
-            counts.causas++;
-            if (juez) upsertCatalog('juez', juez);
-            if (mun) upsertCatalog('municipio', mun);
-
-            // Imputado
-            if (idxImp >= 0) {
-              const impName = normStr(r[idxImp]);
-              if (impName && impName !== 'Q.Q.R.R.') {
-                localDb.rawRun(
-                  `INSERT INTO partes (causa_id, rol, nombre_completo, sexo, grupo_indigena, edad, menor_edad, estado_civil, fecha_nacimiento, lugar_nacimiento, ocupacion, escolaridad)
+                const causaId = localDb.rawRun(
+                  `INSERT INTO causas (numero_causa, anio, carpeta_investigacion, fecha_ingreso, fecha_turno, municipio, juez_turno, delito, fundamento_legal, num_delitos, forma_inicio, observaciones)
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
                   [
-                    causaId,
-                    'IMPUTADO',
-                    impName.toUpperCase(),
-                    normStr(r[idxImp + 1]),
-                    normStr(r[idxImp + 2]),
-                    normStr(r[idxImp + 3]),
-                    normStr(r[idxImp + 4]) || 'NO',
-                    normStr(r[idxImp + 5]),
-                    excelDateToIso(r[idxImp + 6]),
-                    normStr(r[idxImp + 7]),
-                    normStr(r[idxImp + 8]),
-                    normStr(r[idxImp + 9]),
+                    numCausa,
+                    anio,
+                    idxCI >= 0 ? normStr(r[idxCI]) : '',
+                    idxIngreso >= 0 ? excelDateToIso(r[idxIngreso]) : '',
+                    idxTurno >= 0 ? excelDateToIso(r[idxTurno]) : '',
+                    mun,
+                    juez,
+                    delito,
+                    idxFund >= 0 ? normStr(r[idxFund]) : '',
+                    idxNumDel >= 0 ? parseInt(normStr(r[idxNumDel]), 10) || 1 : 1,
+                    idxForma >= 0 ? normStr(r[idxForma]) || 'SIN DETENIDO' : 'SIN DETENIDO',
+                    idxObs >= 0 ? normStr(r[idxObs]) : '',
                   ]
                 );
-                counts.partes++;
+                causaCache.set(key, causaId);
+                currentCausaId = causaId;
+                counts.causas++;
+                if (juez) upsertCatalog('juez', juez);
+                if (mun) upsertCatalog('municipio', mun);
+                if (delito) upsertCatalog('delito', delito);
               }
-            }
-            // Víctima
-            if (idxVic >= 0) {
-              const vicName = normStr(r[idxVic]);
-              if (vicName) {
-                localDb.rawRun(
-                  `INSERT INTO partes (causa_id, rol, nombre_completo, sexo, grupo_indigena, edad, menor_edad, estado_civil, fecha_nacimiento, lugar_nacimiento, ocupacion, escolaridad)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-                  [
-                    causaId,
-                    'VICTIMA',
-                    vicName.toUpperCase(),
-                    normStr(r[idxVic + 1]),
-                    normStr(r[idxVic + 2]),
-                    normStr(r[idxVic + 3]),
-                    normStr(r[idxVic + 4]) || 'NO',
-                    normStr(r[idxVic + 5]),
-                    excelDateToIso(r[idxVic + 6]),
-                    normStr(r[idxVic + 7]),
-                    normStr(r[idxVic + 8]),
-                    normStr(r[idxVic + 9]),
-                  ]
-                );
-                counts.partes++;
-              }
+              insertParteIfMissing(currentCausaId, 'IMPUTADO', idxImp, r);
+              insertParteIfMissing(currentCausaId, 'VICTIMA', idxVic, r);
+            } else if (!numCausa && currentCausaId !== null) {
+              // Sub-fila de la misma causa (celdas combinadas en Excel para múltiples imputados o víctimas)
+              insertParteIfMissing(currentCausaId, 'IMPUTADO', idxImp, r);
+              insertParteIfMissing(currentCausaId, 'VICTIMA', idxVic, r);
             }
           }
         }
@@ -872,25 +872,45 @@ export async function importExcelsFromFolder(folderPath: string, password: strin
     try {
       const sheets = await readWorkbookSheets(invFile, password, (n) => /^INVENTARIO$/i.test(n.trim()));
       localDb.runTransaction(() => {
+        // Limpiar posibles filas de pie de página de importaciones previas
+        localDb.rawRun(
+          `DELETE FROM inventario WHERE UPPER(descripcion) LIKE '%LOS DOCUMENTOS SE ENCUENTRAN%'
+             OR UPPER(descripcion) LIKE '%REPRESENTANTE DE LA CONTRALOR%'
+             OR UPPER(descripcion) LIKE '%NOMBRE Y FIRMA%'
+             OR UPPER(descripcion) LIKE 'LIC RAQUEL%'`
+        );
         for (const sh of sheets) {
           const hdr = findHeaderRow(sh.rows, ['DESCRIPCION', 'CODIGO']);
           if (!hdr) continue;
           const hRow = sh.rows[hdr.idx].map(normHeader);
           for (let i = hdr.idx + 1; i < sh.rows.length; i++) {
             const r = sh.rows[i];
+            const firstCol = normStr(r[0]);
             const desc = normStr(colVal(r, hRow, 'DESCRIPCION'));
+            const upperFirst = normHeader(firstCol);
+            const upperDesc = normHeader(desc);
+            // Detener al llegar al pie de firmas/notas del formato oficial
+            if (
+              upperFirst.startsWith('IMPORTANTE') ||
+              upperDesc.includes('LOS DOCUMENTOS SE ENCUENTRAN') ||
+              upperDesc.includes('REPRESENTANTE DE LA CONTRALOR') ||
+              upperDesc.includes('NOMBRE Y FIRMA')
+            ) {
+              break;
+            }
+            // Solo bienes válidos con número consecutivo en la primera columna
+            if (!/^\d+$/.test(firstCol) || !desc) continue;
             const codigo = normStr(colVal(r, hRow, 'CODIGO'));
-            if (!desc) continue;
             const exists = localDb.queryOne<{ id: number }>(
-              'SELECT id FROM inventario WHERE descripcion = ? AND codigo = ?',
-              [desc, codigo]
+              'SELECT id FROM inventario WHERE descripcion = ? AND codigo = ? AND num = ?',
+              [desc, codigo, parseInt(firstCol, 10)]
             );
             if (exists) continue;
             localDb.rawRun(
               `INSERT INTO inventario (num, descripcion, codigo, num_serie, marca, modelo, estado_actual, ubicacion, resguardo_actual, consignado_a, responsable)
                VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
               [
-                parseInt(normStr(r[0]), 10) || counts.inventario + 1,
+                parseInt(firstCol, 10),
                 desc,
                 codigo,
                 normStr(colVal(r, hRow, 'SERIE')),

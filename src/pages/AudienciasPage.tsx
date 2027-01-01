@@ -3,6 +3,8 @@ import { BarChart3, FileSpreadsheet, Pencil, Plus, Search, Trash2 } from 'lucide
 import { Audiencia, CatalogItem, Causa } from '../types';
 import { Modal } from '../components/Modal';
 import { CatalogInput } from '../components/CatalogInput';
+import { Pagination, usePagination } from '../components/Pagination';
+import { getDynamicYearOptions } from '../utils/years';
 
 interface AudienciasPageProps {
   onOpenExpediente: (causaId: number) => void;
@@ -44,7 +46,7 @@ export const AudienciasPage: React.FC<AudienciasPageProps> = ({ onOpenExpediente
   const [causas, setCausas] = useState<Causa[]>([]);
   const [catalogos, setCatalogos] = useState<CatalogItem[]>([]);
 
-  const [anioFilter, setAnioFilter] = useState<string>(String(new Date().getFullYear()));
+  const [anioFilter, setAnioFilter] = useState<string>('TODOS');
   const [juezFilter, setJuezFilter] = useState('TODOS');
   const [search, setSearch] = useState('');
   const [showResumen, setShowResumen] = useState(false);
@@ -140,7 +142,12 @@ export const AudienciasPage: React.FC<AudienciasPageProps> = ({ onOpenExpediente
     }
   };
 
-  const years = ['TODOS', '2026', '2025', '2024', '2023', '2022', '2021', '2020'];
+  const years = getDynamicYearOptions(2019, true);
+  const { page, setPage, pageSize, setPageSize, totalItems, paginatedItems } = usePagination(
+    audiencias,
+    25,
+    `${anioFilter}|${juezFilter}|${search}`
+  );
 
   return (
     <div className="space-y-5">
@@ -272,7 +279,7 @@ export const AudienciasPage: React.FC<AudienciasPageProps> = ({ onOpenExpediente
                   </td>
                 </tr>
               ) : (
-                audiencias.map((a) => (
+                paginatedItems.map((a) => (
                   <tr key={a.id} className="hover:bg-slate-50">
                     <td className="px-4 py-3 whitespace-nowrap">
                       <p className="font-semibold text-slate-800">{a.fecha}</p>
@@ -345,6 +352,13 @@ export const AudienciasPage: React.FC<AudienciasPageProps> = ({ onOpenExpediente
             </tbody>
           </table>
         </div>
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          totalItems={totalItems}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+        />
       </div>
 
       {/* Modal */}

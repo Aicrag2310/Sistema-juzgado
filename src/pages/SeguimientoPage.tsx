@@ -3,6 +3,7 @@ import { FileSpreadsheet, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { Amparo, Apelacion, CatalogItem, CierreInvestigacion, MedidaProteccionCateo } from '../types';
 import { Modal } from '../components/Modal';
 import { CatalogInput } from '../components/CatalogInput';
+import { Pagination, usePagination } from '../components/Pagination';
 
 type TabType = 'cierres' | 'apelaciones' | 'proteccion' | 'amparos';
 
@@ -122,6 +123,12 @@ export const SeguimientoPage: React.FC<SeguimientoPageProps> = ({ notify }) => {
     { id: 'amparos', label: 'Amparos y Exhortos' },
   ];
 
+  const { page, setPage, pageSize, setPageSize, totalItems, paginatedItems } = usePagination(
+    rows,
+    25,
+    `${tab}|${search}`
+  );
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -228,7 +235,7 @@ export const SeguimientoPage: React.FC<SeguimientoPageProps> = ({ notify }) => {
                   </td>
                 </tr>
               ) : (
-                rows.map((r) => {
+                paginatedItems.map((r) => {
                   const id = Number(r.id);
                   if (tab === 'cierres') {
                     const c = r as unknown as CierreInvestigacion;
@@ -322,6 +329,13 @@ export const SeguimientoPage: React.FC<SeguimientoPageProps> = ({ notify }) => {
             </tbody>
           </table>
         </div>
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          totalItems={totalItems}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+        />
       </div>
 
       {/* Modal dinámico */}

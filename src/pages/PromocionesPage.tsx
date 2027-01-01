@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { FileSpreadsheet, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { Pagination, usePagination } from '../components/Pagination';
+import { getDynamicYearOptions } from '../utils/years';
 
 export const PromocionesPage: React.FC<{ notify: (type: 'success' | 'error', text: string) => void }> = ({ notify }) => {
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
@@ -66,6 +68,12 @@ export const PromocionesPage: React.FC<{ notify: (type: 'success' | 'error', tex
     if (res.ok) notify('success', `Excel de Promociones guardado (${res.count} filas).`);
   };
 
+  const { page, setPage, pageSize, setPageSize, totalItems, paginatedItems } = usePagination(
+    rows,
+    25,
+    `${anioFilter}|${search}`
+  );
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -85,12 +93,13 @@ export const PromocionesPage: React.FC<{ notify: (type: 'success' | 'error', tex
           <input className="input-field pl-10" placeholder="Buscar por expediente, número, promovente u observaciones..." value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <select className="input-field w-36" value={anioFilter} onChange={(e) => setAnioFilter(e.target.value)}>
-          <option value="TODOS">Todos los años</option>
-          <option value="2026">Año 2026</option>
-          <option value="2025">Año 2025</option>
-          <option value="2024">Año 2024</option>
+          {getDynamicYearOptions(2020, true).map((y) => (
+            <option key={y} value={y}>
+              {y === 'TODOS' ? 'Todos los años' : `Año ${y}`}
+            </option>
+          ))}
         </select>
-        <span className="text-xs font-semibold text-slate-500">{rows.length} mostradas</span>
+        <span className="text-xs font-semibold text-slate-500">{rows.length} registros</span>
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
@@ -110,7 +119,7 @@ export const PromocionesPage: React.FC<{ notify: (type: 'success' | 'error', tex
               {rows.length === 0 ? (
                 <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-400">Sin promociones registradas.</td></tr>
               ) : (
-                rows.map((r) => (
+                paginatedItems.map((r) => (
                   <tr key={Number(r.id)} className="hover:bg-slate-50">
                     <td className="px-4 py-3 text-xs whitespace-nowrap">{String(r.fecha || '')} · {String(r.hora_recepcion || '')}</td>
                     <td className="px-4 py-3 text-xs font-bold">{String(r.tipo_expediente || '')}</td>
@@ -127,6 +136,13 @@ export const PromocionesPage: React.FC<{ notify: (type: 'success' | 'error', tex
             </tbody>
           </table>
         </div>
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          totalItems={totalItems}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+        />
       </div>
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={form.id ? 'Editar Promoción' : 'Nueva Promoción'} size="lg">

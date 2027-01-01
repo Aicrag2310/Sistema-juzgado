@@ -26,7 +26,6 @@ export const ConfiguracionPage: React.FC<ConfiguracionPageProps> = ({
   const [juzgado, setJuzgado] = useState('');
   const [distrito, setDistrito] = useState('');
   const [compania, setCompania] = useState('aicrag');
-  const [updateUrl, setUpdateUrl] = useState('');
   const [appVersion, setAppVersion] = useState('1.0.0');
   const [checkingUpdate, setCheckingUpdate] = useState(false);
 
@@ -48,30 +47,20 @@ export const ConfiguracionPage: React.FC<ConfiguracionPageProps> = ({
       setJuzgado(cfg.juzgado || '');
       setDistrito(cfg.distrito || '');
       setCompania(cfg.compania || 'aicrag');
-      setUpdateUrl(cfg.update_url || '');
       applyTheme(c, m);
     });
   }, []);
 
-  const handleSaveUpdateUrl = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await window.api.config.save({ update_url: updateUrl.trim() });
-    notify('success', 'URL de actualizaciones guardada.');
-  };
-
   const handleCheckUpdatesNow = async () => {
     setCheckingUpdate(true);
     try {
-      await window.api.config.save({ update_url: updateUrl.trim() });
-      const res = await window.api.updates.check(updateUrl.trim());
+      const res = await window.api.updates.check();
       if (res.status === 'update-available') {
         onUpdateFound(res);
       } else if (res.status === 'up-to-date') {
         notify('success', `Tienes la versión más reciente instalada (v${res.currentVersion}).`);
-      } else if (res.status === 'not-configured') {
-        notify('error', 'Primero ingresa la URL de tu archivo update-manifest.json en GitHub.');
       } else if (res.status === 'offline') {
-        notify('error', 'Sin conexión a internet (o no se pudo alcanzar la URL). La app sigue funcionando offline.');
+        notify('error', 'Sin conexión a internet en este momento. El sistema sigue funcionando offline.');
       } else {
         notify('error', res.error || 'No se pudo comprobar actualizaciones.');
       }
@@ -344,49 +333,32 @@ export const ConfiguracionPage: React.FC<ConfiguracionPageProps> = ({
         </form>
       </div>
 
-      {/* 4. Actualizaciones Automáticas (Offline-First vía GitHub) */}
-      <form onSubmit={handleSaveUpdateUrl} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
+      {/* 4. Actualizaciones del Sistema (limpio y simple para el usuario) */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+        <div>
+          <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
               <RefreshCw className="h-5 w-5 text-brand-700" /> Actualizaciones del Sistema
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Cuando la laptop tenga internet, la app revisará automáticamente si subiste una nueva versión a GitHub. Sin internet sigue funcionando normal.
-            </p>
+            <span className="rounded-full bg-brand-50 px-3 py-0.5 text-xs font-extrabold text-brand-700">
+              Versión instalada: v{appVersion}
+            </span>
           </div>
-          <span className="rounded-full bg-brand-50 px-3 py-1 text-xs font-extrabold text-brand-700">
-            Versión instalada: v{appVersion}
-          </span>
+          <p className="mt-1 text-xs text-slate-500">
+            Cuando tengas conexión a internet, el sistema revisará automáticamente si hay mejoras disponibles. Sin internet sigue funcionando con normalidad.
+          </p>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-12">
-          <div className="md:col-span-8">
-            <label className="label-field">URL del Manifiesto de Actualizaciones (update-manifest.json en GitHub)</label>
-            <input
-              type="url"
-              className="input-field font-mono text-xs"
-              placeholder="https://raw.githubusercontent.com/Aicrag2310/Sistema-juzgado/dev/update-manifest.json"
-              value={updateUrl}
-              onChange={(e) => setUpdateUrl(e.target.value)}
-            />
-          </div>
-          <div className="flex items-end gap-2 md:col-span-4">
-            <button type="submit" className="btn-secondary flex-1 justify-center">
-              <Save className="h-4 w-4" /> Guardar URL
-            </button>
-            <button
-              type="button"
-              disabled={checkingUpdate}
-              onClick={handleCheckUpdatesNow}
-              className="btn-primary flex-1 justify-center"
-            >
-              <RefreshCw className={`h-4 w-4 ${checkingUpdate ? 'animate-spin' : ''}`} />
-              {checkingUpdate ? 'Revisando...' : 'Buscar Ahora'}
-            </button>
-          </div>
-        </div>
-      </form>
+        <button
+          type="button"
+          disabled={checkingUpdate}
+          onClick={handleCheckUpdatesNow}
+          className="btn-primary shrink-0"
+        >
+          <RefreshCw className={`h-4 w-4 ${checkingUpdate ? 'animate-spin' : ''}`} />
+          {checkingUpdate ? 'Revisando...' : 'Buscar Actualizaciones'}
+        </button>
+      </div>
     </div>
   );
 };

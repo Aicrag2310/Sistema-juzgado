@@ -1,14 +1,16 @@
-{
-  "version": "1.0.0",
-  "minSupportedVersion": "1.0.0",
-  "mandatory": false,
-  "releaseDate": "2026-12-31",
-  "title": "Lanzamiento inicial v1.0.0",
-  "downloadUrl": "https://github.com/Aicrag2310/Sistema-juzgado/releases/download/v1.0.0/Sistema.Juzgado.Penal.Distrito.XI.Setup.1.0.0.exe",
-  "changelog": [
-    "Lanzamiento inicial del Sistema de Gestión Judicial Offline (aicrag)",
-    "Libro de Gobierno, Audiencias, Medidas Cautelares, Prisión Preventiva, S.C.P., Órdenes, Sobreseimientos, Sentencias, Promociones e Inventario",
-    "Estadística oficial automática 6.- PENALES ORALES.xlsx y migración de Excels históricos",
-    "Configuración con 6 temas de color, modo oscuro y respaldos Oficina <-> Casa"
-  ]
-}
+{                                                                                                                                                                                                                                     
+  "version": "1.1.0",                                                                                                                                                                                                                 
+  "minSupportedVersion": "1.0.0",                                                                                                                                                                                                     
+  "mandatory": false,                                                                                                                                                                                                                 
+  "releaseDate": "2027-01-01",                                                                                                                                                                                                        
+  "title": "Actualización v1.1.0 — Logo FSGA, paginación y mejoras",                                                                                                                                                                  
+  "downloadUrl": "https://github.com/Aicrag2310/Sistema-juzgado/releases/download/v1.1.0/Sistema.Juzgado.Penal.Distrito.XI.Setup.1.1.0.exe",                                                                                          
+  "changelog": [                                                                                                                                                                                                                      
+    "Nuevo logotipo oficial FSGA — Flavio Salvador García Álvarez",                                                                                                                                                                   
+    "Soporte de múltiples imputados y víctimas al importar Libro de Gobierno",                                                                                                                                                        
+    "Filtro buscable por delito en Libro de Gobierno",                                                                                                                                                                                
+    "Unificación de jueces, M.P., municipios, delitos y tipos de audiencia en Catálogos",                                                                                                                                             
+    "Paginación en todas las tablas y filtros de año automáticos (incluye 2027+)",                                                                                                                                                    
+    "Validaciones anti-duplicados, limpieza de Inventario y apartado Tutorial / Ayuda"                                                                                                                                                
+  ]                                                                                                                                                                                                                                   
+}     

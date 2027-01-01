@@ -24,11 +24,15 @@ const api = {
     listWithStats: (tipo: string, search?: string) => ipcRenderer.invoke('catalogos:listWithStats', { tipo, search }),
     add: (tipo: string, valor: string) => ipcRenderer.invoke('catalogos:add', { tipo, valor }),
     update: (id: number, valor: string) => ipcRenderer.invoke('catalogos:update', { id, valor }),
+    merge: (tipo: string, sourceIds: number[], targetValue: string) =>
+      ipcRenderer.invoke('catalogos:merge', { tipo, sourceIds, targetValue }),
     remove: (id: number) => ipcRenderer.invoke('catalogos:remove', id),
   },
   causas: {
-    list: (filters?: { anio?: number | null; search?: string; estado?: string }) =>
+    list: (filters?: { anio?: number | null; search?: string; estado?: string; delito?: string }) =>
       ipcRenderer.invoke('causas:list', filters || {}),
+    checkDuplicate: (numeroCausa: string, excludeId?: number) =>
+      ipcRenderer.invoke('causas:checkDuplicate', { numeroCausa, excludeId }),
     get: (id: number) => ipcRenderer.invoke('causas:get', id),
     expediente: (id: number) => ipcRenderer.invoke('causas:expediente', id),
     save: (payload: unknown) => ipcRenderer.invoke('causas:save', payload),

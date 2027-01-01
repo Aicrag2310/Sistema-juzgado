@@ -3,6 +3,8 @@ import { Eye, FileSpreadsheet, Pencil, Plus, Search, Trash2, UserPlus } from 'lu
 import { CatalogItem, Causa, Parte } from '../types';
 import { Modal } from '../components/Modal';
 import { CatalogInput } from '../components/CatalogInput';
+import { Pagination, usePagination } from '../components/Pagination';
+import { getDynamicYearOptions } from '../utils/years';
 
 interface CausasPageProps {
   onOpenExpediente: (causaId: number) => void;
@@ -59,14 +61,33 @@ const EMPTY_PARTE = (rol: 'IMPUTADO' | 'VICTIMA'): Parte => ({
 export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify }) => {
   const [causas, setCausas] = useState<Causa[]>([]);
   const [search, setSearch] = useState('');
-  const [anioFilter, setAnioFilter] = useState<string>(String(new Date().getFullYear()));
+  const [anioFilter, setAnioFilter] = useState<string>('TODOS');
   const [estadoFilter, setEstadoFilter] = useState('TODOS');
+  const [delitoFilter, setDelitoFilter] = useState('');
   const [catalogos, setCatalogos] = useState<CatalogItem[]>([]);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [formCausa, setFormCausa] = useState<Causa>(EMPTY_CAUSA());
   const [formPartes, setFormPartes] = useState<Parte[]>([EMPTY_PARTE('IMPUTADO'), EMPTY_PARTE('VICTIMA')]);
   const [saving, setSaving] = useState(false);
+  const [duplicateAlert, setDuplicateAlert] = useState<{
+    id: number;
+    numero_causa: string;
+    delito: string;
+    fecha_ingreso: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!modalOpen || !formCausa.numero_causa.trim()) {
+      setDuplicateAlert(null);
+      return;
+    }
+    const t = setTimeout(async () => {
+      const res = await window.api.causas.checkDuplicate(formCausa.numero_causa, formCausa.id);
+      setDuplicateAlert(res.exists && res.causa ? res.causa : null);
+    }, 220);
+    return () => clearTimeout(t);
+  }, [modalOpen, formCausa.numero_causa, formCausa.id]);
 
   const loadData = async () => {
     const [list, cats] = await Promise.all([
@@ -74,6 +95,7 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
         anio: anioFilter === 'TODOS' ? null : Number(anioFilter),
         search,
         estado: estadoFilter,
+        delito: delitoFilter,
       }),
       window.api.catalogos.list(),
     ]);
@@ -88,7 +110,7 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
   useEffect(() => {
     const t = setTimeout(loadData, 200);
     return () => clearTimeout(t);
-  }, [search]);
+  }, [search, delitoFilter]);
 
   const catOptions = (tipo: string) => catalogos.filter((c) => c.tipo === tipo).map((c) => c.valor);
 
@@ -136,6 +158,7 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
       anio: anioFilter === 'TODOS' ? null : Number(anioFilter),
       search,
       estado: estadoFilter,
+      delito: delitoFilter,
     });
     if (res.ok) {
       notify('success', `Libro de Gobierno exportado (${res.count} causas).`);
@@ -147,6 +170,7 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
       anio: anioFilter === 'TODOS' ? null : Number(anioFilter),
       search,
       estado: estadoFilter,
+      delito: delitoFilter,
     });
     if (res.ok) {
       notify('success', `Sábana Carpetas Casa exportada (${res.count} causas).`);
@@ -157,7 +181,12 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
     setFormPartes((prev) => prev.map((p, i) => (i === idx ? { ...p, [field]: value } : p)));
   };
 
-  const years = ['TODOS', '2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018', '2017', '2016'];
+  const years = getDynamicYearOptions(2016, true);
+  const { page, setPage, pageSize, setPageSize, totalItems, paginatedItems } = usePagination(
+    causas,
+    25,
+    `${anioFilter}|${estadoFilter}|${delitoFilter}|${search}`
+  );
 
   return (
     <div className="space-y-5">
@@ -195,6 +224,31 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+        </div>
+        <div className="relative w-60">
+          <input
+            type="text"
+            list="filtro-delitos-causas"
+            className="input-field pr-8"
+            placeholder="Filtrar por Delito..."
+            value={delitoFilter}
+            onChange={(e) => setDelitoFilter(e.target.value)}
+          />
+          <datalist id="filtro-delitos-causas">
+            {catOptions('delito').map((d) => (
+              <option key={d} value={d} />
+            ))}
+          </datalist>
+          {delitoFilter && (
+            <button
+              type="button"
+              onClick={() => setDelitoFilter('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 hover:text-slate-700"
+              title="Quitar filtro de delito"
+            >
+              ✕
+            </button>
+          )}
         </div>
         <select className="input-field w-36" value={anioFilter} onChange={(e) => setAnioFilter(e.target.value)}>
           {years.map((y) => (
@@ -239,7 +293,7 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
                   </td>
                 </tr>
               ) : (
-                causas.map((c) => (
+                paginatedItems.map((c) => (
                   <tr key={c.id} className="hover:bg-slate-50">
                     <td className="px-4 py-3 font-bold text-brand-800">
                       <button onClick={() => c.id && onOpenExpediente(c.id)} className="hover:underline">
@@ -255,8 +309,13 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
                     <td className="max-w-[220px] truncate px-4 py-3 text-xs font-medium text-slate-800" title={c.delito}>
                       {c.delito || '—'}
                     </td>
-                    <td className="max-w-[200px] truncate px-4 py-3 text-xs text-slate-700" title={c.imputados}>
-                      {c.imputados || '—'}
+                    <td className="max-w-[230px] px-4 py-3 text-xs text-slate-700" title={c.imputados}>
+                      <p className="truncate">{c.imputados || '—'}</p>
+                      {(c.num_imputados ?? 0) > 1 && (
+                        <span className="mt-0.5 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                          {c.num_imputados} imputados
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <span className="inline-flex rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-brand-800">
@@ -294,6 +353,13 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
             </tbody>
           </table>
         </div>
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          totalItems={totalItems}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+        />
       </div>
 
       {/* Modal Alta/Edición de Causa */}
@@ -305,6 +371,27 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
         size="xl"
       >
         <form onSubmit={handleSave} className="space-y-6">
+          {duplicateAlert && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-900">
+              <div>
+                <p className="font-bold">
+                  ¡Atención! La Causa Penal {duplicateAlert.numero_causa} ya existe en el sistema.
+                </p>
+                <p className="mt-0.5 text-rose-800">
+                  Delito: {duplicateAlert.delito || 'Sin delito'} · Ingreso: {duplicateAlert.fecha_ingreso || '—'}. No se
+                  pueden crear causas duplicadas.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openEdit(duplicateAlert.id)}
+                className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-800"
+              >
+                Abrir y editar la existente
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
             <div>
               <label className="label-field">
@@ -563,7 +650,7 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
             <button type="button" onClick={() => setModalOpen(false)} className="btn-secondary">
               Cancelar
             </button>
-            <button type="submit" disabled={saving} className="btn-primary">
+            <button type="submit" disabled={saving || Boolean(duplicateAlert)} className="btn-primary">
               {saving ? 'Guardando...' : 'Guardar Causa Penal'}
             </button>
           </div>

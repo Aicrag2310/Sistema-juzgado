@@ -4,6 +4,7 @@ import {
   Briefcase,
   Check,
   Gavel,
+  GitMerge,
   MapPin,
   Pencil,
   Plus,
@@ -14,6 +15,8 @@ import {
   X,
 } from 'lucide-react';
 import { CatalogItem } from '../types';
+import { Modal } from '../components/Modal';
+import { Pagination, usePagination } from '../components/Pagination';
 
 const CATALOG_TYPES = [
   { id: 'juez', label: 'Jueces', singular: 'Juez', desc: 'Jueces de control y tribunal', icon: Gavel, color: 'bg-blue-600' },
@@ -35,6 +38,12 @@ export const CatalogosPage: React.FC<{ notify: (type: 'success' | 'error', text:
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editingVal, setEditingVal] = useState('');
 
+  // Selección múltiple para Unificar
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [mergeTarget, setMergeTarget] = useState('');
+  const [merging, setMerging] = useState(false);
+
   const load = async () => {
     const res = await window.api.catalogos.listWithStats(tipo, search);
     setItems(res.items);
@@ -43,6 +52,7 @@ export const CatalogosPage: React.FC<{ notify: (type: 'success' | 'error', text:
 
   useEffect(() => {
     setEditingId(null);
+    setSelectedIds([]);
     load();
   }, [tipo]);
 
@@ -62,6 +72,50 @@ export const CatalogosPage: React.FC<{ notify: (type: 'success' | 'error', text:
   }, [items, sortBy]);
 
   const activeMeta = CATALOG_TYPES.find((c) => c.id === tipo) || CATALOG_TYPES[0];
+  const { page, setPage, pageSize, setPageSize, totalItems, paginatedItems } = usePagination(
+    sortedItems,
+    25,
+    `${tipo}|${search}|${sortBy}`
+  );
+
+  const selectedItems = useMemo(
+    () => items.filter((it) => selectedIds.includes(it.id)),
+    [items, selectedIds]
+  );
+
+  const toggleSelect = (id: number) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const openMergeModal = () => {
+    if (selectedItems.length < 1) return;
+    // Sugerir el elemento con mayor uso como nombre oficial por defecto
+    const best = [...selectedItems].sort((a, b) => (b.uso ?? 0) - (a.uso ?? 0))[0];
+    setMergeTarget(best?.valor || '');
+    setMergeOpen(true);
+  };
+
+  const handleConfirmMerge = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mergeTarget.trim()) return;
+    setMerging(true);
+    try {
+      const res = await window.api.catalogos.merge(tipo, selectedIds, mergeTarget);
+      if (res.ok) {
+        notify(
+          'success',
+          `Unificados ${res.mergedCount} elemento(s) en "${res.targetValue}" (${res.updatedRows ?? 0} registros históricos actualizados).`
+        );
+        setMergeOpen(false);
+        setSelectedIds([]);
+        load();
+      } else {
+        notify('error', res.error || 'No se pudo completar la unificación.');
+      }
+    } finally {
+      setMerging(false);
+    }
+  };
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,6 +144,7 @@ export const CatalogosPage: React.FC<{ notify: (type: 'success' | 'error', text:
   const handleRemove = async (item: CatalogItem) => {
     if (!window.confirm(`¿Quitar "${item.valor}" del catálogo de ${activeMeta.label}?`)) return;
     await window.api.catalogos.remove(item.id);
+    setSelectedIds((prev) => prev.filter((x) => x !== item.id));
     notify('success', 'Elemento quitado del catálogo.');
     load();
   };
@@ -99,7 +154,7 @@ export const CatalogosPage: React.FC<{ notify: (type: 'success' | 'error', text:
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Catálogos y Directorio de Jueces</h1>
         <p className="text-sm text-slate-500">
-          Busca, agrega o edita jueces, agentes del M.P., municipios, delitos y tipos de audiencia con conteo de uso real.
+          Busca, agrega, edita o <strong>unifica</strong> jueces, agentes del M.P., municipios, delitos y tipos de audiencia en toda la base de datos.
         </p>
       </div>
 
@@ -185,13 +240,35 @@ export const CatalogosPage: React.FC<{ notify: (type: 'success' | 'error', text:
         </div>
       </div>
 
-      {/* Listado mejorado */}
+      {/* Barra flotante de Unificación cuando hay elementos seleccionados */}
+      {selectedIds.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-600 bg-brand-50 px-5 py-3 shadow-xs">
+          <div className="flex items-center gap-2.5 text-sm font-semibold text-brand-900">
+            <GitMerge className="h-5 w-5 text-brand-700" />
+            <span>
+              <strong>{selectedIds.length}</strong> {selectedIds.length === 1 ? 'elemento seleccionado' : 'elementos seleccionados'} para unificar
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => setSelectedIds([])} className="btn-secondary py-1.5 text-xs">
+              Limpiar selección
+            </button>
+            <button type="button" onClick={openMergeModal} className="btn-primary py-1.5 text-xs">
+              <GitMerge className="h-4 w-4" /> Unificar seleccionados
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Listado mejorado con checkboxes */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-        <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-5 py-3">
           <p className="text-xs font-bold uppercase tracking-wide text-slate-600">
             {activeMeta.label} — {sortedItems.length} {search ? 'coincidencia(s)' : 'registrados'}
           </p>
-          <p className="text-[11px] text-slate-500">Haz clic en el lápiz para renombrar cualquier registro</p>
+          <p className="text-[11px] text-slate-500">
+            Marca las casillas de uno o más elementos para unificarlos en un solo nombre oficial
+          </p>
         </div>
 
         {sortedItems.length === 0 ? (
@@ -202,16 +279,26 @@ export const CatalogosPage: React.FC<{ notify: (type: 'success' | 'error', text:
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
-            {sortedItems.map((item, idx) => {
+            {paginatedItems.map((item, idx) => {
               const isEditing = editingId === item.id;
+              const isSelected = selectedIds.includes(item.id);
               return (
                 <div
                   key={item.id}
-                  className="flex items-center justify-between gap-3 px-5 py-3 transition hover:bg-slate-50"
+                  className={`flex items-center justify-between gap-3 px-5 py-3 transition ${
+                    isSelected ? 'bg-brand-50/70' : 'hover:bg-slate-50'
+                  }`}
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleSelect(item.id)}
+                      className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-brand-700"
+                      title="Seleccionar para unificar"
+                    />
                     <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-xs font-bold text-slate-500">
-                      {idx + 1}
+                      {(page - 1) * pageSize + idx + 1}
                     </span>
 
                     {isEditing ? (
@@ -251,9 +338,7 @@ export const CatalogosPage: React.FC<{ notify: (type: 'success' | 'error', text:
                     <div className="flex shrink-0 items-center gap-2">
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                          (item.uso ?? 0) > 0
-                            ? 'bg-brand-50 text-brand-700'
-                            : 'bg-slate-100 text-slate-500'
+                          (item.uso ?? 0) > 0 ? 'bg-brand-50 text-brand-700' : 'bg-slate-100 text-slate-500'
                         }`}
                         title="Cantidad de registros que usan este elemento"
                       >
@@ -283,7 +368,82 @@ export const CatalogosPage: React.FC<{ notify: (type: 'success' | 'error', text:
             })}
           </div>
         )}
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          totalItems={totalItems}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+        />
       </div>
+
+      {/* Modal de Unificación */}
+      <Modal
+        open={mergeOpen}
+        onClose={() => !merging && setMergeOpen(false)}
+        title={`Unificar ${activeMeta.label}`}
+        subtitle="Todos los registros históricos (causas, audiencias, medidas, órdenes y sentencias) se actualizarán al nombre definitivo"
+        size="lg"
+      >
+        <form onSubmit={handleConfirmMerge} className="space-y-4">
+          <div>
+            <p className="label-field">Elementos que se van a unificar ({selectedItems.length}):</p>
+            <div className="flex max-h-40 flex-wrap gap-2 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3">
+              {selectedItems.map((it) => (
+                <button
+                  key={it.id}
+                  type="button"
+                  onClick={() => setMergeTarget(it.valor)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                    mergeTarget.trim().toUpperCase() === it.valor.trim().toUpperCase()
+                      ? 'border-brand-600 bg-brand-700 text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-brand-600'
+                  }`}
+                  title="Clic para elegir este como nombre oficial"
+                >
+                  <span>{it.valor}</span>
+                  <span className="opacity-75">({it.uso ?? 0})</span>
+                </button>
+              ))}
+            </div>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Tip: haz clic en cualquiera de las etiquetas de arriba para elegirlo como nombre oficial, o escribe uno nuevo abajo.
+            </p>
+          </div>
+
+          <div>
+            <label className="label-field">Nombre Oficial Definitivo *</label>
+            <input
+              type="text"
+              list="all-cat-merge-options"
+              className="input-field font-bold"
+              value={mergeTarget}
+              onChange={(e) => setMergeTarget(e.target.value)}
+              placeholder="Escribe o elige el nombre definitivo..."
+              required
+            />
+            <datalist id="all-cat-merge-options">
+              {items.map((it) => (
+                <option key={it.id} value={it.valor} />
+              ))}
+            </datalist>
+          </div>
+
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+            Se creará automáticamente una <strong>copia de seguridad</strong> de la base de datos antes de unificar.
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-slate-200 pt-4">
+            <button type="button" disabled={merging} onClick={() => setMergeOpen(false)} className="btn-secondary">
+              Cancelar
+            </button>
+            <button type="submit" disabled={merging} className="btn-primary">
+              <GitMerge className="h-4 w-4" />
+              {merging ? 'Unificando...' : 'Confirmar y Unificar'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

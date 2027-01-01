@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BarChart3, FileSpreadsheet } from 'lucide-react';
 import { EstadisticaMensual } from '../types';
+import { getDynamicYearNumbers } from '../utils/years';
 
 const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const MESES_FULL = ['ANUAL', 'ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
@@ -52,7 +53,7 @@ export const EstadisticaPage: React.FC<{ notify: (type: 'success' | 'error', tex
         <div>
           <label className="label-field">Año</label>
           <select className="input-field w-32" value={anio} onChange={(e) => setAnio(Number(e.target.value))}>
-            {[2026, 2025, 2024, 2023, 2022, 2021, 2020].map((y) => (
+            {getDynamicYearNumbers(2016).map((y) => (
               <option key={y} value={y}>{y}</option>
             ))}
           </select>

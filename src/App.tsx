@@ -18,6 +18,7 @@ import { InventarioPage } from './pages/InventarioPage';
 import { CatalogosPage } from './pages/CatalogosPage';
 import { RespaldosPage } from './pages/RespaldosPage';
 import { ConfiguracionPage } from './pages/ConfiguracionPage';
+import { TutorialPage } from './pages/TutorialPage';
 import { applyTheme, loadSavedThemeQuick } from './utils/theme';
 
 export default function App() {
@@ -149,6 +150,7 @@ export default function App() {
             notify={notify}
           />
         )}
+        {route === 'tutorial' && <TutorialPage onNavigate={setRoute} />}
       </Layout>
 
       {updateModalEl}

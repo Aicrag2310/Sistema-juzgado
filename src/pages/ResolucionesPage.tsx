@@ -3,6 +3,8 @@ import { FileSpreadsheet, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { CatalogItem, Causa } from '../types';
 import { Modal } from '../components/Modal';
 import { CatalogInput } from '../components/CatalogInput';
+import { Pagination, usePagination } from '../components/Pagination';
+import { getDynamicYearOptions } from '../utils/years';
 
 type TabKey = 'ordenes_aprehension' | 'ordenes_comparecencia' | 'sobreseimientos' | 'sentencias';
 
@@ -138,7 +140,12 @@ export const ResolucionesPage: React.FC<{ notify: (type: 'success' | 'error', te
     if (res.ok) notify('success', `Excel descargado (${res.count} registros).`);
   };
 
-  const years = ['TODOS', '2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018', '2017', '2016'];
+  const years = getDynamicYearOptions(2016, true);
+  const { page, setPage, pageSize, setPageSize, totalItems, paginatedItems } = usePagination(
+    rows,
+    25,
+    `${tab}|${anioFilter}|${search}`
+  );
 
   return (
     <div className="space-y-5">
@@ -237,7 +244,7 @@ export const ResolucionesPage: React.FC<{ notify: (type: 'success' | 'error', te
                   <td colSpan={7} className="px-4 py-10 text-center text-slate-400">Sin registros.</td>
                 </tr>
               ) : (
-                rows.map((r) => {
+                paginatedItems.map((r) => {
                   const id = Number(r.id);
                   if (tab === 'ordenes_aprehension' || tab === 'ordenes_comparecencia') {
                     return (
@@ -301,6 +308,13 @@ export const ResolucionesPage: React.FC<{ notify: (type: 'success' | 'error', te
             </tbody>
           </table>
         </div>
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          totalItems={totalItems}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+        />
       </div>
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={form.id ? 'Editar Registro' : 'Nuevo Registro'} size="xl">

@@ -7,7 +7,6 @@ import {
   FileSpreadsheet,
   Lock,
   Moon,
-  Scale,
   ShieldCheck,
   Sun,
   User,
@@ -92,8 +91,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess }) => {
               {company}
             </div>
 
-            <div className="mt-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-white/15 shadow-inner ring-1 ring-white/25">
-              <Scale className="h-7 w-7 text-white" />
+            <div className="mt-6 flex h-24 w-24 items-center justify-center">
+              <img src="./logo.png" alt="FSGA — Flavio Salvador García Álvarez" className="h-full w-full object-contain drop-shadow-lg" />
             </div>
 
             <h1 className="mt-5 text-2xl font-extrabold leading-tight tracking-tight">

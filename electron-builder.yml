@@ -2,14 +2,18 @@ appId: mx.gob.jalisco.juzgado.colotlan
 productName: Sistema Juzgado Penal Distrito XI
 directories:
   output: release
+  buildResources: build
 files:
   - dist/**/*
   - dist-electron/**/*
+  - build/icon.png
+  - build/icon.ico
   - node_modules/sql.js/dist/sql-wasm.wasm
   - package.json
 asarUnpack:
   - node_modules/sql.js/dist/sql-wasm.wasm
 win:
+  icon: build/icon.ico
   signAndEditExecutable: false
   target:
     - target: nsis
@@ -23,5 +27,8 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
 portable:
   artifactName: "${productName}-${version}-Portable-Win11.exe"

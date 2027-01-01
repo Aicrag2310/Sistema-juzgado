@@ -67,6 +67,7 @@ export interface Causa {
   fecha_conclusion: string;
   observaciones: string;
   imputados?: string;
+  num_imputados?: number;
   victimas?: string;
   total_audiencias?: number;
 }
@@ -240,7 +241,8 @@ export type PageRoute =
   | 'inventario'
   | 'catalogos'
   | 'respaldos'
-  | 'configuracion';
+  | 'configuracion'
+  | 'tutorial';
 
 export type ModuloKey =
   | 'medidas_cautelares'
@@ -309,10 +311,22 @@ declare global {
         ) => Promise<{ totals: Record<string, number>; items: CatalogItem[] }>;
         add: (tipo: string, valor: string) => Promise<{ ok: boolean; error?: string }>;
         update: (id: number, valor: string) => Promise<{ ok: boolean; error?: string }>;
+        merge: (
+          tipo: string,
+          sourceIds: number[],
+          targetValue: string
+        ) => Promise<{ ok: boolean; updatedRows?: number; mergedCount?: number; targetValue?: string; error?: string }>;
         remove: (id: number) => Promise<{ ok: boolean }>;
       };
       causas: {
-        list: (filters?: { anio?: number | null; search?: string; estado?: string }) => Promise<Causa[]>;
+        list: (filters?: { anio?: number | null; search?: string; estado?: string; delito?: string }) => Promise<Causa[]>;
+        checkDuplicate: (
+          numeroCausa: string,
+          excludeId?: number
+        ) => Promise<{
+          exists: boolean;
+          causa?: { id: number; numero_causa: string; delito: string; fecha_ingreso: string };
+        }>;
         get: (id: number) => Promise<{ causa: Causa; partes: Parte[] } | null>;
         expediente: (id: number) => Promise<{
           causa: Causa;
@@ -366,13 +380,13 @@ declare global {
         ) => Promise<{ ok: boolean; canceled?: boolean; filePath?: string }>;
       };
       exportExcel: {
-        libroGobierno: (filters?: { anio?: number | null; search?: string; estado?: string }) => Promise<{
+        libroGobierno: (filters?: { anio?: number | null; search?: string; estado?: string; delito?: string }) => Promise<{
           ok: boolean;
           canceled?: boolean;
           filePath?: string;
           count?: number;
         }>;
-        carpetasCasa: (filters?: { anio?: number | null; search?: string; estado?: string }) => Promise<{
+        carpetasCasa: (filters?: { anio?: number | null; search?: string; estado?: string; delito?: string }) => Promise<{
           ok: boolean;
           canceled?: boolean;
           filePath?: string;
