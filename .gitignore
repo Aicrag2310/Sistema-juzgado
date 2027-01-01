@@ -1,0 +1,22 @@
+# Dependencias y builds
+node_modules/
+dist/
+dist-electron/
+release/
+
+# Bases de datos locales y respaldos privados (NUNCA subir a Git)
+*.db
+*.db.tmp
+backups/
+updates/
+
+# Archivos de Excel con datos reales
+*.xlsx
+*.xlsm
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

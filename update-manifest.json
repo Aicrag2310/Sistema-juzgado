@@ -1,0 +1,14 @@
+{
+  "version": "1.0.0",
+  "minSupportedVersion": "1.0.0",
+  "mandatory": false,
+  "releaseDate": "2026-12-31",
+  "title": "Lanzamiento inicial v1.0.0",
+  "downloadUrl": "https://github.com/Aicrag2310/Sistema-juzgado/releases/download/v1.0.0/Sistema.Juzgado.Penal.Distrito.XI.Setup.1.0.0.exe",
+  "changelog": [
+    "Lanzamiento inicial del Sistema de Gestión Judicial Offline (aicrag)",
+    "Libro de Gobierno, Audiencias, Medidas Cautelares, Prisión Preventiva, S.C.P., Órdenes, Sobreseimientos, Sentencias, Promociones e Inventario",
+    "Estadística oficial automática 6.- PENALES ORALES.xlsx y migración de Excels históricos",
+    "Configuración con 6 temas de color, modo oscuro y respaldos Oficina <-> Casa"
+  ]
+}
