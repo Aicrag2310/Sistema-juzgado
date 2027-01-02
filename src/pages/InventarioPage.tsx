@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { FileSpreadsheet, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { FileSpreadsheet, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { Modal } from '../components/Modal';
 import { Pagination, usePagination } from '../components/Pagination';
+import { ModuleExcelImportModal } from '../components/ModuleExcelImportModal';
 
 export const InventarioPage: React.FC<{ notify: (type: 'success' | 'error', text: string) => void }> = ({ notify }) => {
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [form, setForm] = useState<Record<string, unknown>>({});
 
   const loadData = async () => {
@@ -49,7 +51,8 @@ export const InventarioPage: React.FC<{ notify: (type: 'success' | 'error', text
           <h1 className="text-2xl font-bold text-slate-900">Inventario de Mobiliario y Equipo</h1>
           <p className="text-sm text-slate-500">Control de bienes muebles, códigos, resguardos y responsables del juzgado.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => setImportOpen(true)} className="btn-secondary"><Upload className="h-4 w-4 text-brand-700" /> Importar Excel</button>
           <button onClick={handleExport} className="btn-excel"><FileSpreadsheet className="h-4 w-4" /> Descargar Excel</button>
           <button
             onClick={() => {
@@ -139,6 +142,15 @@ export const InventarioPage: React.FC<{ notify: (type: 'success' | 'error', text
           </div>
         </form>
       </Modal>
+      {importOpen && (
+        <ModuleExcelImportModal
+          modulo="inventario"
+          titulo="Inventario de Mobiliario y Equipo"
+          onClose={() => setImportOpen(false)}
+          onImported={loadData}
+          notify={notify}
+        />
+      )}
     </div>
   );
 };

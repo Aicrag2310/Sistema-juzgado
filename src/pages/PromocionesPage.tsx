@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { FileSpreadsheet, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { FileSpreadsheet, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { Modal } from '../components/Modal';
 import { Pagination, usePagination } from '../components/Pagination';
+import { ModuleExcelImportModal } from '../components/ModuleExcelImportModal';
 import { getDynamicYearOptions } from '../utils/years';
 
 export const PromocionesPage: React.FC<{ notify: (type: 'success' | 'error', text: string) => void }> = ({ notify }) => {
@@ -9,6 +10,7 @@ export const PromocionesPage: React.FC<{ notify: (type: 'success' | 'error', tex
   const [search, setSearch] = useState('');
   const [anioFilter, setAnioFilter] = useState('TODOS');
   const [modalOpen, setModalOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [form, setForm] = useState<Record<string, unknown>>({});
 
   const loadData = async () => {
@@ -81,7 +83,8 @@ export const PromocionesPage: React.FC<{ notify: (type: 'success' | 'error', tex
           <h1 className="text-2xl font-bold text-slate-900">Promociones (Oficialía de Partes)</h1>
           <p className="text-sm text-slate-500">Registro y búsqueda instantánea de escritos, oficios y solicitudes recibidas.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => setImportOpen(true)} className="btn-secondary"><Upload className="h-4 w-4 text-brand-700" /> Importar Excel</button>
           <button onClick={handleExport} className="btn-excel"><FileSpreadsheet className="h-4 w-4" /> Descargar Excel</button>
           <button onClick={openNew} className="btn-primary"><Plus className="h-4 w-4" /> Nueva Promoción</button>
         </div>
@@ -170,6 +173,15 @@ export const PromocionesPage: React.FC<{ notify: (type: 'success' | 'error', tex
           </div>
         </form>
       </Modal>
+      {importOpen && (
+        <ModuleExcelImportModal
+          modulo="promociones"
+          titulo="Promociones (Oficialía de Partes)"
+          onClose={() => setImportOpen(false)}
+          onImported={loadData}
+          notify={notify}
+        />
+      )}
     </div>
   );
 };

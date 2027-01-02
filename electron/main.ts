@@ -1,3 +1,4 @@
+import './streamPolyfill';
 import path from 'path';
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
 import { localDb } from './db/database';
@@ -29,6 +30,7 @@ import {
   updatePlantillaRowMeta,
 } from './export/plantillaEstadisticaService';
 import { importExcelsFromFolder } from './import/excelImporter';
+import { commitModuleExcelImport, ImportableModulo, previewModuleExcel } from './import/moduleExcelImporter';
 import { checkForUpdates, downloadAndInstallUpdate, getAppVersion } from './updater/updateService';
 
 let mainWindow: BrowserWindow | null = null;
@@ -1561,6 +1563,121 @@ function registerHandlers(): void {
 
   ipcMain.handle('importer:run', async (_evt, { folderPath, password }: { folderPath: string; password: string }) => {
     return importExcelsFromFolder(folderPath, password || '');
+  });
+
+  // === IMPORTADOR INDIVIDUAL POR MÓDULO (CON VISTA PREVIA EDITABLE Y CELDAS COMBINADAS) ===
+  ipcMain.handle('moduleImport:chooseFile', async () => {
+    const res = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Seleccionar archivo Excel para importar en este módulo',
+      filters: [{ name: 'Archivo de Excel', extensions: ['xlsx', 'xlsm'] }],
+      properties: ['openFile'],
+    });
+    if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true };
+    return { ok: true, filePath: res.filePaths[0] };
+  });
+
+  ipcMain.handle(
+    'moduleImport:preview',
+    async (
+      _evt,
+      {
+        modulo,
+        filePath,
+        sheetName,
+        password,
+        headerRow,
+      }: { modulo: ImportableModulo; filePath: string; sheetName?: string; password?: string; headerRow?: number }
+    ) => {
+      return previewModuleExcel(modulo, filePath, sheetName, password || '', headerRow);
+    }
+  );
+
+  ipcMain.handle(
+    'moduleImport:commit',
+    (_evt, { modulo, rows }: { modulo: ImportableModulo; rows: Array<Record<string, string>> }) => {
+      return commitModuleExcelImport(modulo, rows);
+    }
+  );
+
+  // === ADMINISTRACIÓN / LIMPIEZA DE REGISTROS POR MÓDULO (CON RESPALDO AUTOMÁTICO) ===
+  ipcMain.handle('admin:moduleCounts', () => {
+    const cnt = (sql: string) => localDb.queryOne<{ c: number }>(sql)?.c ?? 0;
+    return {
+      causas: cnt('SELECT COUNT(*) as c FROM causas'),
+      partes: cnt('SELECT COUNT(*) as c FROM partes'),
+      audiencias: cnt('SELECT COUNT(*) as c FROM audiencias'),
+      medidas_cautelares: cnt('SELECT COUNT(*) as c FROM medidas_cautelares'),
+      prision_preventiva: cnt('SELECT COUNT(*) as c FROM prision_preventiva'),
+      suspension_condicional: cnt('SELECT COUNT(*) as c FROM suspension_condicional'),
+      ordenes: cnt('SELECT COUNT(*) as c FROM ordenes'),
+      sobreseimientos: cnt('SELECT COUNT(*) as c FROM sobreseimientos'),
+      sentencias: cnt('SELECT COUNT(*) as c FROM sentencias'),
+      cierres: cnt('SELECT COUNT(*) as c FROM cierres_investigacion'),
+      apelaciones: cnt('SELECT COUNT(*) as c FROM apelaciones'),
+      proteccion: cnt('SELECT COUNT(*) as c FROM medidas_proteccion_cateos'),
+      amparos: cnt('SELECT COUNT(*) as c FROM amparos'),
+      promociones: cnt('SELECT COUNT(*) as c FROM promociones'),
+      inventario: cnt('SELECT COUNT(*) as c FROM inventario'),
+      estadistica: cnt('SELECT COUNT(*) as c FROM estadistica_plantillas'),
+      catalogos: cnt('SELECT COUNT(*) as c FROM catalogos WHERE activo = 1'),
+    };
+  });
+
+  ipcMain.handle('admin:clearData', (_evt, { scope }: { scope: string }) => {
+    const validScopes: Record<string, string[]> = {
+      causas: ['partes', 'causas'],
+      audiencias: ['audiencias'],
+      medidas_cautelares: ['medidas_cautelares'],
+      prision_preventiva: ['prision_preventiva'],
+      suspension_condicional: ['suspension_condicional'],
+      ordenes: ['ordenes'],
+      sobreseimientos: ['sobreseimientos'],
+      sentencias: ['sentencias'],
+      cierres: ['cierres_investigacion'],
+      apelaciones: ['apelaciones'],
+      proteccion: ['medidas_proteccion_cateos'],
+      amparos: ['amparos'],
+      promociones: ['promociones'],
+      inventario: ['inventario'],
+      estadistica: ['estadistica_filas', 'estadistica_apartados', 'estadistica_plantillas'],
+      catalogos: ['catalogos'],
+      ALL: [
+        'partes',
+        'audiencias',
+        'cierres_investigacion',
+        'apelaciones',
+        'medidas_proteccion_cateos',
+        'amparos',
+        'medidas_cautelares',
+        'prision_preventiva',
+        'suspension_condicional',
+        'ordenes',
+        'sobreseimientos',
+        'sentencias',
+        'promociones',
+        'inventario',
+        'estadistica_filas',
+        'estadistica_apartados',
+        'estadistica_plantillas',
+        'causas',
+      ],
+    };
+    const tables = validScopes[scope];
+    if (!tables) return { ok: false, error: 'Módulo de limpieza no válido.' };
+
+    // Respaldo automático obligatorio antes de eliminar
+    localDb.createAutoBackup(`antes_eliminar_${scope.toLowerCase()}`);
+
+    let deletedTotal = 0;
+    localDb.runTransaction(() => {
+      for (const tbl of tables) {
+        const c = localDb.queryOne<{ c: number }>(`SELECT COUNT(*) as c FROM ${tbl}`)?.c ?? 0;
+        deletedTotal += c;
+        localDb.rawRun(`DELETE FROM ${tbl}`);
+      }
+    });
+
+    return { ok: true, deletedTotal, scope };
   });
 
   // === RESPALDOS ===

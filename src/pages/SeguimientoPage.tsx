@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { FileSpreadsheet, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { FileSpreadsheet, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { Amparo, Apelacion, CatalogItem, CierreInvestigacion, MedidaProteccionCateo } from '../types';
 import { Modal } from '../components/Modal';
 import { CatalogInput } from '../components/CatalogInput';
+import { MultiPersonInput } from '../components/MultiPersonInput';
 import { Pagination, usePagination } from '../components/Pagination';
+import { ModuleExcelImportModal } from '../components/ModuleExcelImportModal';
 
 type TabType = 'cierres' | 'apelaciones' | 'proteccion' | 'amparos';
 
@@ -116,6 +118,8 @@ export const SeguimientoPage: React.FC<SeguimientoPageProps> = ({ notify }) => {
     if (res.ok) notify('success', `Excel descargado (${res.count} registros).`);
   };
 
+  const [importOpen, setImportOpen] = useState(false);
+
   const tabs: Array<{ id: TabType; label: string }> = [
     { id: 'cierres', label: 'Cierre de Investigación' },
     { id: 'apelaciones', label: 'Apelaciones' },
@@ -138,7 +142,10 @@ export const SeguimientoPage: React.FC<SeguimientoPageProps> = ({ notify }) => {
             Cierres de investigación (con cálculo automático de vencimiento), apelaciones, cateos, medidas de protección y amparos.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => setImportOpen(true)} className="btn-secondary">
+            <Upload className="h-4 w-4 text-brand-700" /> Importar Excel
+          </button>
           <button onClick={handleExport} className="btn-excel">
             <FileSpreadsheet className="h-4 w-4" /> Descargar Excel
           </button>
@@ -481,14 +488,22 @@ export const SeguimientoPage: React.FC<SeguimientoPageProps> = ({ notify }) => {
                   <option value="RATIFICADA">RATIFICADA</option>
                 </select>
               </div>
-              <div>
-                <label className="label-field">Imputado</label>
-                <input className="input-field" value={String(form.imputado || '')} onChange={(e) => setForm({ ...form, imputado: e.target.value })} />
-              </div>
-              <div>
-                <label className="label-field">Víctima</label>
-                <input className="input-field" value={String(form.victima || '')} onChange={(e) => setForm({ ...form, victima: e.target.value })} />
-              </div>
+              <MultiPersonInput
+                label="Imputado(s)"
+                value={String(form.imputado || '')}
+                onChange={(v) => setForm({ ...form, imputado: v })}
+                placeholder="Nombre completo del imputado"
+                addButtonLabel="+ Imputado"
+                badgeTone="amber"
+              />
+              <MultiPersonInput
+                label="Víctima(s)"
+                value={String(form.victima || '')}
+                onChange={(v) => setForm({ ...form, victima: v })}
+                placeholder="Nombre completo de la víctima"
+                addButtonLabel="+ Víctima"
+                badgeTone="emerald"
+              />
               <CatalogInput label="Juez" value={String(form.juez || '')} onChange={(v) => setForm({ ...form, juez: v })} options={jueces} />
               <div>
                 <label className="label-field">Tipo de Medida / Duración</label>
@@ -547,6 +562,15 @@ export const SeguimientoPage: React.FC<SeguimientoPageProps> = ({ notify }) => {
           </div>
         </form>
       </Modal>
+      {importOpen && (
+        <ModuleExcelImportModal
+          modulo={tab}
+          titulo={tabs.find((t) => t.id === tab)?.label || 'Seguimiento'}
+          onClose={() => setImportOpen(false)}
+          onImported={loadData}
+          notify={notify}
+        />
+      )}
     </div>
   );
 };

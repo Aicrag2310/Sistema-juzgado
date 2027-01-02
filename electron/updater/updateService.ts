@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { spawn } from 'child_process';
 import { app, shell } from 'electron';
 import { localDb } from '../db/database';
 
@@ -70,14 +71,18 @@ export async function checkForUpdates(overrideUrl?: string): Promise<UpdateCheck
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 6000);
+  const timer = setTimeout(() => controller.abort(), 8000);
 
   try {
-    // Evitar caché de GitHub Raw agregando parámetro de tiempo
     const sep = url.includes('?') ? '&' : '?';
     const res = await fetch(`${url}${sep}t=${Date.now()}`, {
       signal: controller.signal,
-      headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+      redirect: 'follow',
+      headers: {
+        Accept: 'application/json',
+        'Cache-Control': 'no-cache',
+        'User-Agent': `Sistema-Juzgado/${currentVersion}`,
+      },
     });
     if (!res.ok) {
       return { status: 'error', currentVersion, error: `HTTP ${res.status}` };
@@ -117,10 +122,17 @@ export async function downloadAndInstallUpdate(
   onProgress: (percent: number, downloadedMb: string, totalMb: string) => void
 ): Promise<{ ok: boolean; filePath?: string; error?: string }> {
   try {
-    // 1. Siempre respaldar la base de datos antes de actualizar
+    // 1. Respaldar y guardar la base de datos antes de actualizar
     localDb.createAutoBackup(`antes_actualizar_v${version}`);
+    localDb.save();
 
-    const res = await fetch(downloadUrl);
+    const res = await fetch(downloadUrl, {
+      redirect: 'follow',
+      headers: {
+        'User-Agent': `Sistema-Juzgado/${getAppVersion()}`,
+        Accept: 'application/octet-stream, */*',
+      },
+    });
     if (!res.ok || !res.body) {
       return { ok: false, error: `No se pudo descargar el instalador (HTTP ${res.status}).` };
     }
@@ -131,7 +143,16 @@ export async function downloadAndInstallUpdate(
 
     const cleanVer = version.replace(/[^0-9A-Za-z._-]/g, '');
     const ext = downloadUrl.toLowerCase().endsWith('.exe') ? '.exe' : path.extname(new URL(downloadUrl).pathname) || '.exe';
-    const destPath = path.join(updatesDir, `Sistema-Juzgado-v${cleanVer}${ext}`);
+    const destPath = path.join(updatesDir, `Sistema-Juzgado-Setup-${cleanVer}${ext}`);
+
+    // Si existía un archivo parcial previo, borrarlo
+    if (fs.existsSync(destPath)) {
+      try {
+        fs.unlinkSync(destPath);
+      } catch {
+        // ignore
+      }
+    }
 
     const reader = res.body.getReader();
     const out = fs.createWriteStream(destPath);
@@ -144,7 +165,11 @@ export async function downloadAndInstallUpdate(
         out.write(Buffer.from(value));
         received += value.length;
         const pct = totalBytes > 0 ? Math.min(100, Math.round((received / totalBytes) * 100)) : 50;
-        onProgress(pct, (received / (1024 * 1024)).toFixed(1), totalBytes > 0 ? (totalBytes / (1024 * 1024)).toFixed(1) : '?');
+        onProgress(
+          pct,
+          (received / (1024 * 1024)).toFixed(1),
+          totalBytes > 0 ? (totalBytes / (1024 * 1024)).toFixed(1) : '?'
+        );
       }
     }
 
@@ -153,16 +178,37 @@ export async function downloadAndInstallUpdate(
       out.on('error', reject);
     });
 
+    if (received < 1024 * 100) {
+      return { ok: false, error: 'El archivo descargado está incompleto o corrupto. Intenta de nuevo.' };
+    }
+
     onProgress(100, (received / (1024 * 1024)).toFixed(1), (received / (1024 * 1024)).toFixed(1));
 
-    // En Windows abre el instalador .exe directamente; en Mac muestra el archivo descargado
+    // En Windows: lanzar el instalador desacoplado y cerrar inmediatamente para evitar bloqueos de archivos
     if (process.platform === 'win32' && destPath.toLowerCase().endsWith('.exe')) {
-      const errMsg = await shell.openPath(destPath);
-      if (errMsg) {
-        shell.showItemInFolder(destPath);
-      } else {
-        // Cerrar la app tras 1.2s para que el instalador NSIS pueda reemplazar los archivos sin bloqueo
-        setTimeout(() => app.quit(), 1200);
+      try {
+        const child = spawn(destPath, ['--updated'], {
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: false,
+        });
+        child.unref();
+        // Guardar DB y salir de inmediato tras 250ms para que el IPC responda y el instalador tome el control
+        setTimeout(() => {
+          try {
+            localDb.save();
+          } catch {
+            // ignore
+          }
+          app.exit(0);
+        }, 250);
+      } catch {
+        const errMsg = await shell.openPath(destPath);
+        if (errMsg) {
+          shell.showItemInFolder(destPath);
+        } else {
+          setTimeout(() => app.exit(0), 250);
+        }
       }
     } else {
       shell.showItemInFolder(destPath);

@@ -1,15 +1,15 @@
 {
-  "version": "1.3.0",
+  "version": "1.4.0",
   "minSupportedVersion": "1.0.0",
   "mandatory": false,
   "releaseDate": "2027-01-01",
-  "title": "Actualización v1.3.0 — Estadística con Plantilla Oficial Editable",
-  "downloadUrl": "https://github.com/Aicrag2310/Sistema-juzgado/releases/download/v1.3.0/Sistema.Juzgado.Penal.Distrito.XI.Setup.1.3.0.exe",
+  "title": "Actualización v1.4.0 — Corrección Excel, celdas combinadas, importador por módulo y nuevo instalador",
+  "downloadUrl": "https://github.com/Aicrag2310/Sistema-juzgado/releases/download/v1.4.0/Sistema-Juzgado-Setup-1.4.0.exe",
   "changelog": [
-    "Nuevo módulo de Estadísticas basado en tu plantilla oficial de Excel (6.- PENALES ORALES.xlsx)",
-    "Vista previa al subir la plantilla para elegir la fila de inicio y dividir o renombrar apartados/módulos",
-    "Captura mensual directa (Enero a Diciembre) con totales automáticos por fila y totales por columna al pie de cada apartado",
-    "Descarga del Excel respetando al 100% el diseño oficial, fórmulas y las 5 pestañas originales",
-    "Opción de copiar la estructura de un año anterior en ceros para iniciar un año nuevo en un clic"
+    "Corregido el error 'is not async iterable' al abrir archivos Excel en Estadística (6.- PENALES ORALES) en Windows",
+    "Soporte global para filas/celdas combinadas en Excel: ahora se detectan y guardan todos los imputados de una misma causa en todos los módulos",
+    "Nuevo botón 'Importar Excel' en cada módulo con vista previa editable tipo hoja de Excel para revisar, corregir, agregar o quitar filas antes de guardar",
+    "Nueva sección en Configuración para eliminar registros de un módulo específico o reiniciar todos los datos con alerta de confirmación y respaldo automático previo",
+    "Instalador y auto-actualizador de Windows 11 corregidos para evitar el falso aviso de 'el sistema está abierto'"
   ]
 }

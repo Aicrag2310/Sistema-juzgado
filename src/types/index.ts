@@ -331,6 +331,45 @@ export type PageRoute =
   | 'configuracion'
   | 'tutorial';
 
+export type ImportableModulo =
+  | 'causas'
+  | 'audiencias'
+  | 'medidas_cautelares'
+  | 'prision_preventiva'
+  | 'suspension_condicional'
+  | 'ordenes_aprehension'
+  | 'ordenes_comparecencia'
+  | 'sobreseimientos'
+  | 'sentencias'
+  | 'cierres'
+  | 'apelaciones'
+  | 'proteccion'
+  | 'amparos'
+  | 'promociones'
+  | 'inventario';
+
+export interface ModuleExcelPreviewResult {
+  ok: boolean;
+  error?: string;
+  filePath?: string;
+  fileName?: string;
+  sheets?: string[];
+  selectedSheet?: string;
+  headerRowNumber?: number;
+  verticalMergeCount?: number;
+  sheetStats?: Array<{ name: string; count: number; newCount: number }>;
+  columns?: Array<{ key: string; label: string }>;
+  rows?: Array<{
+    tempId: string;
+    sheetName?: string;
+    rowNumber: number;
+    fromMergedCell: boolean;
+    isDuplicate: boolean;
+    selected: boolean;
+    data: Record<string, string>;
+  }>;
+}
+
 export type ModuloKey =
   | 'medidas_cautelares'
   | 'prision_preventiva'
@@ -565,6 +604,24 @@ declare global {
           folderPath: string,
           password: string
         ) => Promise<{ ok: boolean; error?: string; counts: Record<string, number>; warnings: string[] }>;
+      };
+      moduleImport: {
+        chooseFile: () => Promise<{ ok: boolean; canceled?: boolean; filePath?: string }>;
+        preview: (
+          modulo: ImportableModulo,
+          filePath: string,
+          sheetName?: string,
+          password?: string,
+          headerRow?: number
+        ) => Promise<ModuleExcelPreviewResult>;
+        commit: (
+          modulo: ImportableModulo,
+          rows: Array<Record<string, string>>
+        ) => Promise<{ ok: boolean; inserted: number; updated: number; error?: string }>;
+      };
+      admin: {
+        moduleCounts: () => Promise<Record<string, number>>;
+        clearData: (scope: string) => Promise<{ ok: boolean; deletedTotal?: number; scope?: string; error?: string }>;
       };
       backup: {
         info: () => Promise<{

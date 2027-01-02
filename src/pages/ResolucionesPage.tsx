@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { FileSpreadsheet, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { FileSpreadsheet, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { CatalogItem, Causa } from '../types';
 import { Modal } from '../components/Modal';
 import { CatalogInput } from '../components/CatalogInput';
+import { MultiPersonInput } from '../components/MultiPersonInput';
 import { Pagination, usePagination } from '../components/Pagination';
+import { ModuleExcelImportModal } from '../components/ModuleExcelImportModal';
 import { getDynamicYearOptions } from '../utils/years';
 
 type TabKey = 'ordenes_aprehension' | 'ordenes_comparecencia' | 'sobreseimientos' | 'sentencias';
@@ -13,6 +15,7 @@ export const ResolucionesPage: React.FC<{ notify: (type: 'success' | 'error', te
   const [search, setSearch] = useState('');
   const [anioFilter, setAnioFilter] = useState('TODOS');
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
+  const [importOpen, setImportOpen] = useState(false);
   const [causas, setCausas] = useState<Causa[]>([]);
   const [catalogos, setCatalogos] = useState<CatalogItem[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
@@ -156,7 +159,10 @@ export const ResolucionesPage: React.FC<{ notify: (type: 'success' | 'error', te
             Órdenes de aprehensión, comparecencia, sobreseimientos y sentencias (abreviado / juicio oral).
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => setImportOpen(true)} className="btn-secondary">
+            <Upload className="h-4 w-4 text-brand-700" /> Importar Excel
+          </button>
           <button onClick={handleExport} className="btn-excel">
             <FileSpreadsheet className="h-4 w-4" /> Descargar Excel
           </button>
@@ -332,10 +338,14 @@ export const ResolucionesPage: React.FC<{ notify: (type: 'success' | 'error', te
                   <label className="label-field">Causa Penal *</label>
                   <input list="causas-res-list" className="input-field font-bold" value={String(form.numero_causa || '')} onChange={(e) => handleSelectCausa(e.target.value)} required />
                 </div>
-                <div>
-                  <label className="label-field">Nombre / Imputado</label>
-                  <input className="input-field" value={String(form.nombre || '')} onChange={(e) => setForm({ ...form, nombre: e.target.value })} />
-                </div>
+                <MultiPersonInput
+                  label="Nombre(s) / Imputado(s)"
+                  value={String(form.nombre || '')}
+                  onChange={(v) => setForm({ ...form, nombre: v })}
+                  placeholder="Nombre del imputado"
+                  addButtonLabel="+ Imputado"
+                  badgeTone="amber"
+                />
                 <CatalogInput label="Delito" value={String(form.delito || '')} onChange={(v) => setForm({ ...form, delito: v })} options={delitos} />
               </div>
               <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
@@ -431,8 +441,22 @@ export const ResolucionesPage: React.FC<{ notify: (type: 'success' | 'error', te
                 </div>
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div><label className="label-field">Imputado</label><input className="input-field" value={String(form.imputado || '')} onChange={(e) => setForm({ ...form, imputado: e.target.value })} /></div>
-                <div><label className="label-field">Víctima</label><input className="input-field" value={String(form.victima || '')} onChange={(e) => setForm({ ...form, victima: e.target.value })} /></div>
+                <MultiPersonInput
+                  label="Imputado(s)"
+                  value={String(form.imputado || '')}
+                  onChange={(v) => setForm({ ...form, imputado: v })}
+                  placeholder="Nombre completo del imputado"
+                  addButtonLabel="+ Imputado"
+                  badgeTone="amber"
+                />
+                <MultiPersonInput
+                  label="Víctima(s)"
+                  value={String(form.victima || '')}
+                  onChange={(v) => setForm({ ...form, victima: v })}
+                  placeholder="Nombre completo de la víctima"
+                  addButtonLabel="+ Víctima"
+                  badgeTone="emerald"
+                />
               </div>
               <div>
                 <label className="label-field">Resolución / Pena Impuesta</label>
@@ -470,6 +494,23 @@ export const ResolucionesPage: React.FC<{ notify: (type: 'success' | 'error', te
           </div>
         </form>
       </Modal>
+      {importOpen && (
+        <ModuleExcelImportModal
+          modulo={tab}
+          titulo={
+            tab === 'ordenes_aprehension'
+              ? 'Órdenes de Aprehensión'
+              : tab === 'ordenes_comparecencia'
+                ? 'Órdenes de Comparecencia'
+                : tab === 'sobreseimientos'
+                  ? 'Sobreseimientos'
+                  : 'Sentencias'
+          }
+          onClose={() => setImportOpen(false)}
+          onImported={loadData}
+          notify={notify}
+        />
+      )}
     </div>
   );
 };

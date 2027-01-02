@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { BarChart3, FileSpreadsheet, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { BarChart3, FileSpreadsheet, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { Audiencia, CatalogItem, Causa } from '../types';
 import { Modal } from '../components/Modal';
 import { CatalogInput } from '../components/CatalogInput';
+import { MultiPersonInput } from '../components/MultiPersonInput';
 import { Pagination, usePagination } from '../components/Pagination';
+import { ModuleExcelImportModal } from '../components/ModuleExcelImportModal';
 import { getDynamicYearOptions } from '../utils/years';
 
 interface AudienciasPageProps {
@@ -142,6 +144,8 @@ export const AudienciasPage: React.FC<AudienciasPageProps> = ({ onOpenExpediente
     }
   };
 
+  const [importOpen, setImportOpen] = useState(false);
+
   const years = getDynamicYearOptions(2019, true);
   const { page, setPage, pageSize, setPageSize, totalItems, paginatedItems } = usePagination(
     audiencias,
@@ -162,6 +166,10 @@ export const AudienciasPage: React.FC<AudienciasPageProps> = ({ onOpenExpediente
           <button onClick={() => setShowResumen(!showResumen)} className="btn-secondary">
             <BarChart3 className="h-4 w-4 text-brand-700" />
             {showResumen ? 'Ocultar Resumen por Juez' : 'Ver Resumen por Juez'}
+          </button>
+          <button onClick={() => setImportOpen(true)} className="btn-secondary">
+            <Upload className="h-4 w-4 text-brand-700" />
+            Importar Excel
           </button>
           <button onClick={handleExport} className="btn-excel">
             <FileSpreadsheet className="h-4 w-4" />
@@ -489,12 +497,13 @@ export const AudienciasPage: React.FC<AudienciasPageProps> = ({ onOpenExpediente
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
             <div className="md:col-span-3">
-              <label className="label-field">Imputado</label>
-              <input
-                type="text"
-                className="input-field"
+              <MultiPersonInput
+                label="Imputado(s)"
                 value={form.imputado_nombre}
-                onChange={(e) => setForm({ ...form, imputado_nombre: e.target.value })}
+                onChange={(v) => setForm({ ...form, imputado_nombre: v })}
+                placeholder="Nombre completo del imputado"
+                addButtonLabel="+ Imputado"
+                badgeTone="amber"
               />
             </div>
             <div>
@@ -510,12 +519,13 @@ export const AudienciasPage: React.FC<AudienciasPageProps> = ({ onOpenExpediente
               </select>
             </div>
             <div className="md:col-span-3">
-              <label className="label-field">Víctima / Ofendido</label>
-              <input
-                type="text"
-                className="input-field"
+              <MultiPersonInput
+                label="Víctima(s) / Ofendido(s)"
                 value={form.victima_nombre}
-                onChange={(e) => setForm({ ...form, victima_nombre: e.target.value })}
+                onChange={(v) => setForm({ ...form, victima_nombre: v })}
+                placeholder="Nombre completo de la víctima"
+                addButtonLabel="+ Víctima"
+                badgeTone="emerald"
               />
             </div>
             <div>
@@ -605,6 +615,15 @@ export const AudienciasPage: React.FC<AudienciasPageProps> = ({ onOpenExpediente
           </div>
         </form>
       </Modal>
+      {importOpen && (
+        <ModuleExcelImportModal
+          modulo="audiencias"
+          titulo="Registro de Audiencias"
+          onClose={() => setImportOpen(false)}
+          onImported={loadData}
+          notify={notify}
+        />
+      )}
     </div>
   );
 };

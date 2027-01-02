@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, FileSpreadsheet, Pencil, Plus, Search, Trash2, UserPlus } from 'lucide-react';
+import { Eye, FileSpreadsheet, Pencil, Plus, Search, Trash2, Upload, UserPlus } from 'lucide-react';
 import { CatalogItem, Causa, Parte } from '../types';
 import { Modal } from '../components/Modal';
 import { CatalogInput } from '../components/CatalogInput';
 import { Pagination, usePagination } from '../components/Pagination';
+import { ModuleExcelImportModal } from '../components/ModuleExcelImportModal';
 import { getDynamicYearOptions } from '../utils/years';
 
 interface CausasPageProps {
@@ -89,6 +90,8 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
     }, 220);
     return () => clearTimeout(t);
   }, [modalOpen, formCausa.numero_causa, formCausa.id]);
+
+  const [importOpen, setImportOpen] = useState(false);
 
   const loadData = async () => {
     const [list, cats, delOpts] = await Promise.all([
@@ -201,6 +204,10 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <button onClick={() => setImportOpen(true)} className="btn-secondary">
+            <Upload className="h-4 w-4 text-brand-700" />
+            Importar Excel
+          </button>
           <button onClick={handleExport} className="btn-excel">
             <FileSpreadsheet className="h-4 w-4" />
             Libro de Gobierno (.xlsx)
@@ -312,10 +319,21 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
                     <td className="max-w-[220px] truncate px-4 py-3 text-xs font-medium text-slate-800" title={c.delito}>
                       {c.delito || '—'}
                     </td>
-                    <td className="max-w-[230px] px-4 py-3 text-xs text-slate-700" title={c.imputados}>
-                      <p className="truncate">{c.imputados || '—'}</p>
+                    <td className="max-w-[260px] px-4 py-3 text-xs text-slate-700" title={c.imputados}>
+                      {c.imputados ? (
+                        <div className="space-y-0.5">
+                          {c.imputados.split(';').map((nm, i) => (
+                            <p key={i} className="truncate font-medium">
+                              {(c.num_imputados ?? 0) > 1 ? `${i + 1}. ` : ''}
+                              {nm.trim()}
+                            </p>
+                          ))}
+                        </div>
+                      ) : (
+                        '—'
+                      )}
                       {(c.num_imputados ?? 0) > 1 && (
-                        <span className="mt-0.5 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                        <span className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
                           {c.num_imputados} imputados
                         </span>
                       )}
@@ -521,7 +539,15 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
           {/* Partes: Imputados y Víctimas */}
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-slate-800">Imputados y Víctimas / Ofendidos</h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-bold text-slate-800">Imputados y Víctimas / Ofendidos</h3>
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                  {formPartes.filter((p) => p.rol === 'IMPUTADO').length} imputado(s)
+                </span>
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                  {formPartes.filter((p) => p.rol === 'VICTIMA').length} víctima(s)
+                </span>
+              </div>
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -541,7 +567,9 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
             </div>
 
             <div className="space-y-3">
-              {formPartes.map((p, idx) => (
+              {formPartes.map((p, idx) => {
+                const sameRoleIdx = formPartes.slice(0, idx + 1).filter((x) => x.rol === p.rol).length;
+                return (
                 <div key={idx} className="rounded-xl border border-slate-200 bg-white p-3">
                   <div className="mb-2 flex items-center justify-between">
                     <span
@@ -549,7 +577,7 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
                         p.rol === 'IMPUTADO' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
                       }`}
                     >
-                      {p.rol}
+                      {p.rol} #{sameRoleIdx}
                     </span>
                     {formPartes.length > 1 && (
                       <button
@@ -635,7 +663,8 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -659,6 +688,15 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
           </div>
         </form>
       </Modal>
+      {importOpen && (
+        <ModuleExcelImportModal
+          modulo="causas"
+          titulo="Libro de Gobierno (Causas Penales)"
+          onClose={() => setImportOpen(false)}
+          onImported={loadData}
+          notify={notify}
+        />
+      )}
     </div>
   );
 };

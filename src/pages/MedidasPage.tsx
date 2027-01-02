@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { FileSpreadsheet, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { FileSpreadsheet, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { CatalogItem, Causa } from '../types';
 import { Modal } from '../components/Modal';
 import { CatalogInput } from '../components/CatalogInput';
+import { MultiPersonInput } from '../components/MultiPersonInput';
 import { Pagination, usePagination } from '../components/Pagination';
+import { ModuleExcelImportModal } from '../components/ModuleExcelImportModal';
 import { getDynamicYearOptions } from '../utils/years';
 
 type TabKey = 'medidas_cautelares' | 'prision_preventiva' | 'suspension_condicional';
@@ -58,6 +60,7 @@ export const MedidasPage: React.FC<{ notify: (type: 'success' | 'error', text: s
   const [causas, setCausas] = useState<Causa[]>([]);
   const [catalogos, setCatalogos] = useState<CatalogItem[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [form, setForm] = useState<Record<string, unknown>>({});
   const [selectedCodes, setSelectedCodes] = useState<string[]>([]);
 
@@ -224,7 +227,10 @@ export const MedidasPage: React.FC<{ notify: (type: 'success' | 'error', text: s
             Control de fracciones Art. 155 / Art. 195 CNPP y alertas automáticas antes del vencimiento.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => setImportOpen(true)} className="btn-secondary">
+            <Upload className="h-4 w-4 text-brand-700" /> Importar Excel
+          </button>
           <button onClick={handleExport} className="btn-excel">
             <FileSpreadsheet className="h-4 w-4" /> Descargar Excel
           </button>
@@ -403,10 +409,14 @@ export const MedidasPage: React.FC<{ notify: (type: 'success' | 'error', text: s
           </div>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div>
-              <label className="label-field">Imputado</label>
-              <input className="input-field" value={String(form.imputado || '')} onChange={(e) => setForm({ ...form, imputado: e.target.value })} />
-            </div>
+            <MultiPersonInput
+              label="Imputado(s)"
+              value={String(form.imputado || '')}
+              onChange={(v) => setForm({ ...form, imputado: v })}
+              placeholder="Nombre completo del imputado"
+              addButtonLabel="+ Imputado"
+              badgeTone="amber"
+            />
             {tab === 'medidas_cautelares' && (
               <CatalogInput label="Juez" value={String(form.juez || '')} onChange={(v) => setForm({ ...form, juez: v })} options={jueces} />
             )}
@@ -495,6 +505,21 @@ export const MedidasPage: React.FC<{ notify: (type: 'success' | 'error', text: s
           </div>
         </form>
       </Modal>
+      {importOpen && (
+        <ModuleExcelImportModal
+          modulo={tab}
+          titulo={
+            tab === 'medidas_cautelares'
+              ? 'Medidas Cautelares'
+              : tab === 'prision_preventiva'
+                ? 'Prisión Preventiva'
+                : 'Suspensión Condicional del Proceso'
+          }
+          onClose={() => setImportOpen(false)}
+          onImported={loadData}
+          notify={notify}
+        />
+      )}
     </div>
   );
 };

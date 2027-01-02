@@ -27,8 +27,11 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false
+  include: build/installer.nsh
+  artifactName: "Sistema-Juzgado-Setup-${version}.exe"
   installerIcon: build/icon.ico
   uninstallerIcon: build/icon.ico
   installerHeaderIcon: build/icon.ico
 portable:
-  artifactName: "${productName}-${version}-Portable-Win11.exe"
+  artifactName: "Sistema-Juzgado-${version}-Portable-Win11.exe"

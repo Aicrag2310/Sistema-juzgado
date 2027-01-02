@@ -1,7 +1,40 @@
 import React, { useEffect, useState } from 'react';
-import { Building2, Check, Eye, EyeOff, KeyRound, Moon, Palette, RefreshCw, Save, Sun, UserCog } from 'lucide-react';
+import {
+  AlertTriangle,
+  Building2,
+  Check,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Moon,
+  Palette,
+  RefreshCw,
+  Save,
+  Sun,
+  Trash2,
+  UserCog,
+} from 'lucide-react';
 import { UpdateCheckResult, UserSession } from '../types';
 import { applyTheme, THEME_PALETTES, ThemeColorId, ThemeMode } from '../utils/theme';
+
+const CLEANABLE_MODULES: Array<{ key: string; label: string }> = [
+  { key: 'causas', label: 'Libro de Gobierno (Causas e Imputados/Víctimas)' },
+  { key: 'audiencias', label: 'Registro de Audiencias' },
+  { key: 'medidas_cautelares', label: 'Medidas Cautelares' },
+  { key: 'prision_preventiva', label: 'Prisión Preventiva' },
+  { key: 'suspension_condicional', label: 'Suspensión Condicional del Proceso' },
+  { key: 'ordenes', label: 'Órdenes de Aprehensión y Comparecencia' },
+  { key: 'sobreseimientos', label: 'Sobreseimientos' },
+  { key: 'sentencias', label: 'Sentencias' },
+  { key: 'cierres', label: 'Cierres de Investigación' },
+  { key: 'apelaciones', label: 'Apelaciones' },
+  { key: 'proteccion', label: 'Medidas de Protección y Cateos' },
+  { key: 'amparos', label: 'Amparos y Exhortos' },
+  { key: 'promociones', label: 'Promociones (Oficialía de Partes)' },
+  { key: 'inventario', label: 'Inventario de Mobiliario y Equipo' },
+  { key: 'estadistica', label: 'Estadística (Plantillas Oficiales Guardadas)' },
+  { key: 'catalogos', label: 'Catálogos (Jueces, Delitos, Municipios, MP)' },
+];
 
 interface ConfiguracionPageProps {
   user: UserSession;
@@ -37,8 +70,20 @@ export const ConfiguracionPage: React.FC<ConfiguracionPageProps> = ({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
 
+  // Limpieza segura de registros por módulo
+  const [moduleCounts, setModuleCounts] = useState<Record<string, number>>({});
+  const [selectedClearScope, setSelectedClearScope] = useState('causas');
+  const [confirmClearModal, setConfirmClearModal] = useState<{ scope: string; label: string; count: number } | null>(null);
+  const [confirmText, setConfirmText] = useState('');
+  const [clearing, setClearing] = useState(false);
+
+  const loadModuleCounts = () => {
+    window.api.admin.moduleCounts().then(setModuleCounts).catch(() => {});
+  };
+
   useEffect(() => {
     window.api.updates.getVersion().then(setAppVersion).catch(() => {});
+    loadModuleCounts();
     window.api.config.getAll().then((cfg) => {
       const c = (cfg.tema_color || 'blue') as ThemeColorId;
       const m = (cfg.tema_modo === 'dark' ? 'dark' : 'light') as ThemeMode;
@@ -117,6 +162,51 @@ export const ConfiguracionPage: React.FC<ConfiguracionPageProps> = ({
     });
     onCompanyUpdated(cleanComp);
     notify('success', 'Configuración institucional guardada.');
+  };
+
+  const totalAllRecords = Object.entries(moduleCounts)
+    .filter(([k]) => k !== 'catalogos')
+    .reduce((acc, [, v]) => acc + (Number(v) || 0), 0);
+
+  const openClearModuleConfirm = () => {
+    const meta = CLEANABLE_MODULES.find((m) => m.key === selectedClearScope);
+    if (!meta) return;
+    const count =
+      selectedClearScope === 'causas'
+        ? (moduleCounts.causas || 0) + (moduleCounts.partes || 0)
+        : moduleCounts[selectedClearScope] || 0;
+    setConfirmText('');
+    setConfirmClearModal({ scope: selectedClearScope, label: meta.label, count });
+  };
+
+  const openClearAllConfirm = () => {
+    setConfirmText('');
+    setConfirmClearModal({
+      scope: 'ALL',
+      label: 'TODOS LOS MÓDULOS DEL SISTEMA (se conservará tu usuario, contraseña y configuración)',
+      count: totalAllRecords,
+    });
+  };
+
+  const executeClearData = async () => {
+    if (!confirmClearModal) return;
+    setClearing(true);
+    try {
+      const res = await window.api.admin.clearData(confirmClearModal.scope);
+      if (res.ok) {
+        notify(
+          'success',
+          `Se eliminaron ${res.deletedTotal || 0} registros correctamente. Se creó un respaldo automático de seguridad antes de borrar.`
+        );
+        setConfirmClearModal(null);
+        setConfirmText('');
+        loadModuleCounts();
+      } else {
+        notify('error', res.error || 'No se pudieron eliminar los registros.');
+      }
+    } finally {
+      setClearing(false);
+    }
   };
 
   return (
@@ -359,6 +449,125 @@ export const ConfiguracionPage: React.FC<ConfiguracionPageProps> = ({
           {checkingUpdate ? 'Revisando...' : 'Buscar Actualizaciones'}
         </button>
       </div>
+
+      {/* 5. Gestión y Limpieza de Datos por Módulo */}
+      <div className="rounded-2xl border border-rose-200 bg-white p-6 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-rose-800">
+              <Trash2 className="h-5 w-5 text-rose-600" /> Eliminar Registros por Módulo o Reiniciar Datos
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Útil si deseas limpiar un módulo para volver a importarlo desde Excel. Antes de eliminar, el sistema guarda un respaldo automático en tu carpeta de respaldos.
+            </p>
+          </div>
+          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">
+            Total actual: {totalAllRecords.toLocaleString('es-MX')} registros
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <div className="min-w-[280px] flex-1">
+            <label className="label-field">Seleccionar módulo a vaciar</label>
+            <select
+              className="input-field font-semibold"
+              value={selectedClearScope}
+              onChange={(e) => setSelectedClearScope(e.target.value)}
+            >
+              {CLEANABLE_MODULES.map((m) => {
+                const count =
+                  m.key === 'causas'
+                    ? (moduleCounts.causas || 0)
+                    : moduleCounts[m.key] || 0;
+                return (
+                  <option key={m.key} value={m.key}>
+                    {m.label} ({count} registros)
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+
+          <button
+            type="button"
+            onClick={openClearModuleConfirm}
+            className="inline-flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-sm font-bold text-rose-700 transition hover:bg-rose-100"
+          >
+            <Trash2 className="h-4 w-4" /> Eliminar Módulo Seleccionado
+          </button>
+
+          <button
+            type="button"
+            onClick={openClearAllConfirm}
+            className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-rose-700"
+          >
+            <AlertTriangle className="h-4 w-4" /> Eliminar TODOS los Registros
+          </button>
+        </div>
+      </div>
+
+      {/* Modal de Confirmación Fuerte de Borrado */}
+      {confirmClearModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg overflow-hidden rounded-3xl border border-rose-200 bg-white shadow-2xl">
+            <div className="flex items-center gap-3 bg-rose-600 px-6 py-4 text-white">
+              <AlertTriangle className="h-6 w-6 shrink-0" />
+              <div>
+                <h3 className="text-base font-bold">Confirmar Eliminación de Registros</h3>
+                <p className="text-xs text-rose-100">Esta acción vaciará los datos seleccionados del sistema.</p>
+              </div>
+            </div>
+
+            <div className="space-y-4 p-6">
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+                <p className="font-bold">Se eliminarán los datos de:</p>
+                <p className="mt-1 font-extrabold">{confirmClearModal.label}</p>
+                <p className="mt-2 text-xs text-rose-700">
+                  Registros aproximados afectados: <strong>{confirmClearModal.count.toLocaleString('es-MX')}</strong>.
+                </p>
+              </div>
+
+              <p className="text-xs text-slate-600">
+                Por seguridad, antes de borrar se guardará automáticamente una copia de respaldo en <strong>Respaldos y Migración</strong> para que puedas restaurar tus datos si cambias de opinión.
+              </p>
+
+              <div>
+                <label className="label-field">
+                  Para confirmar, escribe la palabra <strong className="text-rose-700">ELIMINAR</strong>:
+                </label>
+                <input
+                  type="text"
+                  className="input-field font-bold uppercase tracking-wider"
+                  placeholder="Escribe ELIMINAR"
+                  value={confirmText}
+                  onChange={(e) => setConfirmText(e.target.value)}
+                  autoFocus
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 border-t border-slate-200 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearModal(null)}
+                  disabled={clearing}
+                  className="btn-secondary"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={executeClearData}
+                  disabled={clearing || confirmText.trim().toUpperCase() !== 'ELIMINAR'}
+                  className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-rose-700 disabled:opacity-40"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  {clearing ? 'Eliminando...' : 'Confirmar y Eliminar'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

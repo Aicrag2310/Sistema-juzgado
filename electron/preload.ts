@@ -117,6 +117,17 @@ const api = {
     chooseFolder: () => ipcRenderer.invoke('importer:chooseFolder'),
     run: (folderPath: string, password: string) => ipcRenderer.invoke('importer:run', { folderPath, password }),
   },
+  moduleImport: {
+    chooseFile: () => ipcRenderer.invoke('moduleImport:chooseFile'),
+    preview: (modulo: string, filePath: string, sheetName?: string, password?: string, headerRow?: number) =>
+      ipcRenderer.invoke('moduleImport:preview', { modulo, filePath, sheetName, password, headerRow }),
+    commit: (modulo: string, rows: Array<Record<string, string>>) =>
+      ipcRenderer.invoke('moduleImport:commit', { modulo, rows }),
+  },
+  admin: {
+    moduleCounts: () => ipcRenderer.invoke('admin:moduleCounts'),
+    clearData: (scope: string) => ipcRenderer.invoke('admin:clearData', { scope }),
+  },
   backup: {
     info: () => ipcRenderer.invoke('backup:info'),
     exportDb: () => ipcRenderer.invoke('backup:export'),

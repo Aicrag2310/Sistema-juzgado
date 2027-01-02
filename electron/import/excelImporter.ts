@@ -1,9 +1,14 @@
 import fs from 'fs';
 import path from 'path';
-import { Readable } from 'stream';
-import ExcelJS from 'exceljs';
-import { decryptOfficeBuffer, isEncryptedOfficeFile } from './officeDecrypt';
 import { localDb } from '../db/database';
+import {
+  excelDateToIso,
+  excelTimeToStr,
+  isLikelyCausa,
+  normHeader,
+  normStr,
+  readWorkbookSheetsExpanded,
+} from './excelSheetReader';
 
 export interface ImportSummary {
   ok: boolean;
@@ -12,131 +17,16 @@ export interface ImportSummary {
   warnings: string[];
 }
 
-function normStr(val: unknown): string {
-  if (val === null || val === undefined) return '';
-  if (typeof val === 'object') {
-    const obj = val as Record<string, unknown>;
-    if ('result' in obj && obj.result !== undefined && obj.result !== null) return normStr(obj.result);
-    if ('text' in obj && typeof obj.text === 'string') return obj.text.trim();
-    if ('richText' in obj && Array.isArray(obj.richText)) {
-      return (obj.richText as Array<{ text?: string }>).map((x) => x.text || '').join('').trim();
-    }
-    if (val instanceof Date && !Number.isNaN(val.getTime())) {
-      return val.toISOString().slice(0, 10);
-    }
-    return '';
-  }
-  return String(val).replace(/\s+/g, ' ').trim();
-}
-
-function normHeader(val: unknown): string {
-  return normStr(val)
-    .toUpperCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
-}
-
-function excelDateToIso(val: unknown): string {
-  if (val === null || val === undefined || val === '') return '';
-  if (val instanceof Date && !Number.isNaN(val.getTime())) {
-    return val.toISOString().slice(0, 10);
-  }
-  if (typeof val === 'object' && val !== null && 'result' in (val as Record<string, unknown>)) {
-    return excelDateToIso((val as Record<string, unknown>).result);
-  }
-  if (typeof val === 'number' && val > 20000 && val < 70000) {
-    const d = new Date(Math.round((val - 25569) * 86400 * 1000));
-    if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
-  }
-  const s = normStr(val);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  const dmY = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/);
-  if (dmY) {
-    const day = dmY[1].padStart(2, '0');
-    const mon = dmY[2].padStart(2, '0');
-    const yr = dmY[3].length === 2 ? `20${dmY[3]}` : dmY[3];
-    return `${yr}-${mon}-${day}`;
-  }
-  const num = Number(s);
-  if (!Number.isNaN(num) && num > 20000 && num < 70000) {
-    const d = new Date(Math.round((num - 25569) * 86400 * 1000));
-    if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
-  }
-  return '';
-}
-
-function excelTimeToStr(val: unknown): string {
-  if (val === null || val === undefined || val === '') return '';
-  if (val instanceof Date && !Number.isNaN(val.getTime())) {
-    return `${String(val.getUTCHours()).padStart(2, '0')}:${String(val.getUTCMinutes()).padStart(2, '0')}`;
-  }
-  if (typeof val === 'number' && val >= 0 && val < 1) {
-    const totalMin = Math.round(val * 24 * 60);
-    const h = Math.floor(totalMin / 60) % 24;
-    const m = totalMin % 60;
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-  }
-  const s = normStr(val);
-  const num = Number(s);
-  if (!Number.isNaN(num) && num > 0 && num < 1) {
-    const totalMin = Math.round(num * 24 * 60);
-    const h = Math.floor(totalMin / 60) % 24;
-    const m = totalMin % 60;
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-  }
-  return s.slice(0, 8);
-}
-
-function isLikelyCausa(s: string): boolean {
-  return /\d+\s*\/\s*\d{2,4}/.test(s);
-}
-
 async function readWorkbookSheets(
   filePath: string,
   password: string,
   sheetFilter: (sheetName: string) => boolean
 ): Promise<Array<{ name: string; rows: unknown[][] }>> {
-  const raw = fs.readFileSync(filePath);
-  let buf: Buffer = raw;
-  if (isEncryptedOfficeFile(raw)) {
-    const dec = decryptOfficeBuffer(raw, password);
-    if (!dec) {
-      throw new Error(`Contraseña incorrecta para ${path.basename(filePath)}`);
-    }
-    buf = dec;
-  }
-
-  const stream = Readable.from(buf);
-  const reader = new ExcelJS.stream.xlsx.WorkbookReader(stream, {
-    sharedStrings: 'cache',
-    hyperlinks: 'ignore',
-    styles: 'ignore',
-    worksheets: 'emit',
-  });
-
-  const sheets: Array<{ name: string; rows: unknown[][] }> = [];
-  for await (const ws of reader) {
-    const name = (ws as unknown as { name: string }).name || '';
-    if (!sheetFilter(name)) {
-      for await (const _r of ws) {
-        // skip
-      }
-      continue;
-    }
-    const rows: unknown[][] = [];
-    for await (const row of ws) {
-      const rawVals = Array.isArray(row.values) ? (row.values as unknown[]) : [];
-      const vals: unknown[] = [];
-      for (let ci = 1; ci < rawVals.length; ci++) {
-        vals.push(rawVals[ci] ?? '');
-      }
-      if (vals.some((v) => v !== '' && String(v).trim() !== '')) {
-        rows.push(vals);
-      }
-    }
-    sheets.push({ name, rows });
-  }
-  return sheets;
+  const { sheets } = await readWorkbookSheetsExpanded(filePath, password, sheetFilter);
+  return sheets.map((s) => ({
+    name: s.name,
+    rows: s.rows.map((r) => r.values),
+  }));
 }
 
 function findHeaderRow(rows: unknown[][], mustInclude: string[]): { idx: number; map: Record<string, number> } | null {
@@ -160,6 +50,17 @@ function colVal(row: unknown[], headerRow: string[], ...candidates: string[]): u
     if (idx >= 0 && idx < row.length) return row[idx];
   }
   return '';
+}
+
+function mergePersonNames(existing: string, incoming: string): string {
+  const cleanIn = (incoming || '').trim();
+  if (!cleanIn || cleanIn === 'Q.Q.R.R.' || cleanIn === '0' || cleanIn === '-') return existing;
+  const parts = (existing || '')
+    .split(/[;\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (parts.some((p) => normHeader(p) === normHeader(cleanIn))) return parts.join('; ');
+  return [...parts, cleanIn].join('; ');
 }
 
 function resolveCausaId(numCausa: string, cache: Map<string, number>): number | null {
@@ -366,11 +267,34 @@ export async function importExcelsFromFolder(folderPath: string, password: strin
               const tipoAud = normStr(colVal(r, hRow, 'AUDIENCIA'));
               if (!isLikelyCausa(numCausa) || !fecha || !tipoAud) continue;
 
-              const exists = localDb.queryOne<{ id: number }>(
-                'SELECT id FROM audiencias WHERE numero_causa = ? AND fecha = ? AND tipo_audiencia = ?',
+              const exists = localDb.queryOne<{ id: number; imputado_nombre: string; victima_nombre: string }>(
+                'SELECT id, imputado_nombre, victima_nombre FROM audiencias WHERE numero_causa = ? AND fecha = ? AND tipo_audiencia = ?',
                 [numCausa, fecha, tipoAud]
               );
-              if (exists) continue;
+              const impAud = normStr(colVal(r, hRow, 'IMPUTADO'));
+              const vicAud = normStr(colVal(r, hRow, 'VICTIMA'));
+              if (exists) {
+                // Si viene de filas combinadas con un 2º imputado o víctima, fusionar ambos nombres sin perder a ninguno
+                let newImp = exists.imputado_nombre || '';
+                let newVic = exists.victima_nombre || '';
+                let changed = false;
+                if (impAud && !normHeader(newImp).includes(normHeader(impAud))) {
+                  newImp = mergePersonNames(newImp, impAud);
+                  changed = true;
+                }
+                if (vicAud && !normHeader(newVic).includes(normHeader(vicAud))) {
+                  newVic = mergePersonNames(newVic, vicAud);
+                  changed = true;
+                }
+                if (changed) {
+                  localDb.rawRun('UPDATE audiencias SET imputado_nombre = ?, victima_nombre = ? WHERE id = ?', [
+                    newImp,
+                    newVic,
+                    exists.id,
+                  ]);
+                }
+                continue;
+              }
 
               const juez = normStr(colVal(r, hRow, 'JUEZ'));
               const mp = normStr(colVal(r, hRow, 'AGENTE DEL MINISTERIO'));
@@ -482,12 +406,25 @@ export async function importExcelsFromFolder(folderPath: string, password: strin
               const r = sh.rows[i];
               const numCausa = normStr(colVal(r, hRow, 'CAUSA'));
               const fecha = excelDateToIso(colVal(r, hRow, 'FECHA'));
+              const impProt = normStr(colVal(r, hRow, 'IMPUTADO'));
               if (!isLikelyCausa(numCausa) || !fecha) continue;
-              const exists = localDb.queryOne<{ id: number }>(
-                'SELECT id FROM medidas_proteccion_cateos WHERE numero_causa = ? AND fecha = ?',
+              const exists = localDb.queryOne<{ id: number; imputado: string; victima: string }>(
+                'SELECT id, imputado, victima FROM medidas_proteccion_cateos WHERE numero_causa = ? AND fecha = ?',
                 [numCausa, fecha]
               );
-              if (exists) continue;
+              const vicProt = normStr(colVal(r, hRow, 'VICTIMA'));
+              if (exists) {
+                const newImp = mergePersonNames(exists.imputado || '', impProt);
+                const newVic = mergePersonNames(exists.victima || '', vicProt);
+                if (newImp !== exists.imputado || newVic !== exists.victima) {
+                  localDb.rawRun('UPDATE medidas_proteccion_cateos SET imputado = ?, victima = ? WHERE id = ?', [
+                    newImp,
+                    newVic,
+                    exists.id,
+                  ]);
+                }
+                continue;
+              }
               localDb.rawRun(
                 `INSERT INTO medidas_proteccion_cateos (causa_id, numero_causa, subtipo, fecha, articulo, imputado, victima, juez, situacion)
                  VALUES (?,?,?,?,?,?,?,?,?)`,
@@ -497,8 +434,8 @@ export async function importExcelsFromFolder(folderPath: string, password: strin
                   isCateo ? 'ORDEN_CATEO' : 'MEDIDA_PROTECCION',
                   fecha,
                   normStr(colVal(r, hRow, 'ARTICULO')),
-                  normStr(colVal(r, hRow, 'IMPUTADO')),
-                  normStr(colVal(r, hRow, 'VICTIMA')),
+                  impProt,
+                  vicProt,
                   normStr(colVal(r, hRow, 'JUEZ')),
                   normStr(colVal(r, hRow, 'SITUACION')) || 'OTORGADA',
                 ]
@@ -534,11 +471,17 @@ export async function importExcelsFromFolder(folderPath: string, password: strin
               const idx = hRow.indexOf(rm);
               return idx >= 0 && normStr(r[idx]) !== '' && normStr(r[idx]) !== '0';
             });
-            const exists = localDb.queryOne<{ id: number }>(
-              'SELECT id FROM medidas_cautelares WHERE numero_causa = ? AND imputado = ? AND fecha = ?',
-              [numCausa, imp, fecha]
+            const exists = localDb.queryOne<{ id: number; imputado: string }>(
+              'SELECT id, imputado FROM medidas_cautelares WHERE numero_causa = ? AND fecha = ?',
+              [numCausa, fecha]
             );
-            if (exists) continue;
+            if (exists) {
+              const merged = mergePersonNames(exists.imputado || '', imp);
+              if (merged !== exists.imputado) {
+                localDb.rawRun('UPDATE medidas_cautelares SET imputado = ? WHERE id = ?', [merged, exists.id]);
+              }
+              continue;
+            }
             localDb.rawRun(
               `INSERT INTO medidas_cautelares (causa_id, numero_causa, carpeta_investigacion, fecha, imputado, juez, fracciones_json, tiempo, fecha_inicio, fecha_fenece, situacion_actual)
                VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
@@ -581,11 +524,17 @@ export async function importExcelsFromFolder(folderPath: string, password: strin
             const imp = normStr(colVal(r, hRow, 'IMPUTADO'));
             if (!isLikelyCausa(numCausa)) continue;
             const fecha = excelDateToIso(colVal(r, hRow, 'FECHA')) || excelDateToIso(colVal(r, hRow, 'INICIA'));
-            const exists = localDb.queryOne<{ id: number }>(
-              'SELECT id FROM prision_preventiva WHERE numero_causa = ? AND imputado = ? AND fecha_inicio = ?',
-              [numCausa, imp, excelDateToIso(colVal(r, hRow, 'INICIA'))]
+            const exists = localDb.queryOne<{ id: number; imputado: string }>(
+              'SELECT id, imputado FROM prision_preventiva WHERE numero_causa = ? AND fecha_inicio = ?',
+              [numCausa, excelDateToIso(colVal(r, hRow, 'INICIA'))]
             );
-            if (exists) continue;
+            if (exists) {
+              const merged = mergePersonNames(exists.imputado || '', imp);
+              if (merged !== exists.imputado) {
+                localDb.rawRun('UPDATE prision_preventiva SET imputado = ? WHERE id = ?', [merged, exists.id]);
+              }
+              continue;
+            }
             localDb.rawRun(
               `INSERT INTO prision_preventiva (causa_id, numero_causa, carpeta_investigacion, fecha, imputado, delito, tipo_prision, tiempo, fecha_inicio, fecha_fenece, estatus)
                VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
@@ -643,11 +592,17 @@ export async function importExcelsFromFolder(folderPath: string, password: strin
               const idx = hRow.indexOf(rm);
               return idx >= 0 && normStr(r[idx]) !== '' && normStr(r[idx]) !== '0';
             });
-            const exists = localDb.queryOne<{ id: number }>(
-              'SELECT id FROM suspension_condicional WHERE numero_causa = ? AND imputado = ? AND fecha = ?',
-              [numCausa, imp, fecha]
+            const exists = localDb.queryOne<{ id: number; imputado: string }>(
+              'SELECT id, imputado FROM suspension_condicional WHERE numero_causa = ? AND fecha = ?',
+              [numCausa, fecha]
             );
-            if (exists) continue;
+            if (exists) {
+              const merged = mergePersonNames(exists.imputado || '', imp);
+              if (merged !== exists.imputado) {
+                localDb.rawRun('UPDATE suspension_condicional SET imputado = ? WHERE id = ?', [merged, exists.id]);
+              }
+              continue;
+            }
             localDb.rawRun(
               `INSERT INTO suspension_condicional (causa_id, numero_causa, carpeta_investigacion, fecha, imputado, condiciones_json, tiempo, fecha_inicio, fecha_fenece, situacion)
                VALUES (?,?,?,?,?,?,?,?,?,?)`,
@@ -694,11 +649,17 @@ export async function importExcelsFromFolder(folderPath: string, password: strin
             const fechaRec = excelDateToIso(colVal(r, hRow, 'FECHA DE RECEPCION'));
             const fecha = excelDateToIso(colVal(r, hRow, 'FECHA')) || fechaRec;
             const nombre = normStr(colVal(r, hRow, 'NOMBRE'));
-            const exists = localDb.queryOne<{ id: number }>(
-              'SELECT id FROM ordenes WHERE tipo_orden = ? AND numero_causa = ? AND fecha = ? AND nombre = ?',
-              [tipoOrden, numCausa, fecha, nombre]
+            const exists = localDb.queryOne<{ id: number; nombre: string }>(
+              'SELECT id, nombre FROM ordenes WHERE tipo_orden = ? AND numero_causa = ? AND fecha = ?',
+              [tipoOrden, numCausa, fecha]
             );
-            if (exists) continue;
+            if (exists) {
+              const merged = mergePersonNames(exists.nombre || '', nombre);
+              if (merged !== exists.nombre) {
+                localDb.rawRun('UPDATE ordenes SET nombre = ? WHERE id = ?', [merged, exists.id]);
+              }
+              continue;
+            }
             localDb.rawRun(
               `INSERT INTO ordenes (causa_id, numero_causa, tipo_orden, fecha, nombre, delito, fecha_recepcion, hora_recepcion, fecha_resolucion, hora_resolucion, fuera_termino, juez, sentido, fecha_audiencia, hora_audiencia, resolucion_cumplimiento)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -788,11 +749,23 @@ export async function importExcelsFromFolder(folderPath: string, password: strin
             const fecha = excelDateToIso(colVal(r, hRow, 'FECHA'));
             if (!isLikelyCausa(numCausa) || !fecha) continue;
             const imp = normStr(colVal(r, hRow, 'IMPUTADO'));
-            const exists = localDb.queryOne<{ id: number }>(
-              'SELECT id FROM sentencias WHERE numero_causa = ? AND fecha = ? AND imputado = ?',
-              [numCausa, fecha, imp]
+            const vicSent = normStr(colVal(r, hRow, 'VICTIMA'));
+            const exists = localDb.queryOne<{ id: number; imputado: string; victima: string }>(
+              'SELECT id, imputado, victima FROM sentencias WHERE numero_causa = ? AND fecha = ?',
+              [numCausa, fecha]
             );
-            if (exists) continue;
+            if (exists) {
+              const newImp = mergePersonNames(exists.imputado || '', imp);
+              const newVic = mergePersonNames(exists.victima || '', vicSent);
+              if (newImp !== exists.imputado || newVic !== exists.victima) {
+                localDb.rawRun('UPDATE sentencias SET imputado = ?, victima = ? WHERE id = ?', [
+                  newImp,
+                  newVic,
+                  exists.id,
+                ]);
+              }
+              continue;
+            }
             localDb.rawRun(
               `INSERT INTO sentencias (causa_id, numero_causa, carpeta_investigacion, fecha, delito, fundamento_legal, tipo_procedimiento, juez, imputado, victima, resolucion, sentido, observaciones)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
