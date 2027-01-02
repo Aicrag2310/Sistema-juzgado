@@ -64,6 +64,7 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
   const [anioFilter, setAnioFilter] = useState<string>('TODOS');
   const [estadoFilter, setEstadoFilter] = useState('TODOS');
   const [delitoFilter, setDelitoFilter] = useState('');
+  const [delitosDisponibles, setDelitosDisponibles] = useState<string[]>([]);
   const [catalogos, setCatalogos] = useState<CatalogItem[]>([]);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -90,7 +91,7 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
   }, [modalOpen, formCausa.numero_causa, formCausa.id]);
 
   const loadData = async () => {
-    const [list, cats] = await Promise.all([
+    const [list, cats, delOpts] = await Promise.all([
       window.api.causas.list({
         anio: anioFilter === 'TODOS' ? null : Number(anioFilter),
         search,
@@ -98,9 +99,11 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
         delito: delitoFilter,
       }),
       window.api.catalogos.list(),
+      window.api.causas.delitosOptions(),
     ]);
     setCausas(list);
     setCatalogos(cats);
+    setDelitosDisponibles(delOpts);
   };
 
   useEffect(() => {
@@ -235,7 +238,7 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
             onChange={(e) => setDelitoFilter(e.target.value)}
           />
           <datalist id="filtro-delitos-causas">
-            {catOptions('delito').map((d) => (
+            {delitosDisponibles.map((d) => (
               <option key={d} value={d} />
             ))}
           </datalist>
@@ -471,7 +474,7 @@ export const CausasPage: React.FC<CausasPageProps> = ({ onOpenExpediente, notify
                 label="Delito"
                 value={formCausa.delito}
                 onChange={(v) => setFormCausa({ ...formCausa, delito: v })}
-                options={catOptions('delito')}
+                options={delitosDisponibles}
                 placeholder="Ej. LESIONES CALIFICADAS"
               />
             </div>

@@ -31,6 +31,7 @@ const api = {
   causas: {
     list: (filters?: { anio?: number | null; search?: string; estado?: string; delito?: string }) =>
       ipcRenderer.invoke('causas:list', filters || {}),
+    delitosOptions: () => ipcRenderer.invoke('causas:delitosOptions'),
     checkDuplicate: (numeroCausa: string, excludeId?: number) =>
       ipcRenderer.invoke('causas:checkDuplicate', { numeroCausa, excludeId }),
     get: (id: number) => ipcRenderer.invoke('causas:get', id),
@@ -74,6 +75,30 @@ const api = {
     get: (anio: number, mesCorte?: string) => ipcRenderer.invoke('estadistica:get', { anio, mesCorte }),
     exportPenalesOrales: (anio: number, mesCorte?: string) =>
       ipcRenderer.invoke('export:penalesOrales', { anio, mesCorte }),
+  },
+  plantilla: {
+    chooseFile: () => ipcRenderer.invoke('plantilla:chooseFile'),
+    preview: (filePath: string, sheetName?: string, password?: string) =>
+      ipcRenderer.invoke('plantilla:preview', { filePath, sheetName, password }),
+    save: (payload: unknown) => ipcRenderer.invoke('plantilla:save', payload),
+    list: () => ipcRenderer.invoke('plantilla:list'),
+    getByYear: (anio: number) => ipcRenderer.invoke('plantilla:getByYear', anio),
+    updateCell: (filaId: number, monthIndex: number, value: number) =>
+      ipcRenderer.invoke('plantilla:updateCell', { filaId, monthIndex, value }),
+    updateRowMeta: (filaId: number, updates: { concepto?: string; modo_total?: 'SUM' | 'LAST' }) =>
+      ipcRenderer.invoke('plantilla:updateRowMeta', { filaId, updates }),
+    addRow: (plantillaId: number, apartadoId: number, concepto: string, numeroItem?: string) =>
+      ipcRenderer.invoke('plantilla:addRow', { plantillaId, apartadoId, concepto, numeroItem }),
+    deleteRow: (filaId: number) => ipcRenderer.invoke('plantilla:deleteRow', filaId),
+    renameApartado: (apartadoId: number, nombre: string) =>
+      ipcRenderer.invoke('plantilla:renameApartado', { apartadoId, nombre }),
+    updateMesCorte: (plantillaId: number, mesCorte: string) =>
+      ipcRenderer.invoke('plantilla:updateMesCorte', { plantillaId, mesCorte }),
+    cloneToYear: (sourceAnio: number, targetAnio: number, resetValues = true) =>
+      ipcRenderer.invoke('plantilla:cloneToYear', { sourceAnio, targetAnio, resetValues }),
+    delete: (plantillaId: number) => ipcRenderer.invoke('plantilla:delete', plantillaId),
+    exportExcel: (anio: number, mesCorte: string) =>
+      ipcRenderer.invoke('plantilla:exportExcel', { anio, mesCorte }),
   },
   exportExcel: {
     libroGobierno: (filters?: { anio?: number | null; search?: string; estado?: string }) =>

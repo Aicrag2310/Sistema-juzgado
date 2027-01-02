@@ -172,6 +172,93 @@ export interface EstadisticaMensual {
   sentenciados: Record<string, unknown>[];
 }
 
+export interface PlantillaPreviewRow {
+  rowNumber: number;
+  numCol: string;
+  concepto: string;
+  meses: number[];
+  hasFormulaInMonths: boolean;
+  suggestedType: 'data' | 'section' | 'total' | 'skip';
+  suggestedSectionName: string;
+  modoTotal: 'SUM' | 'LAST';
+}
+
+export interface PlantillaPreviewResult {
+  ok: boolean;
+  error?: string;
+  filePath?: string;
+  fileName?: string;
+  sheets?: string[];
+  selectedSheet?: string;
+  detectedStartRow?: number;
+  colNum?: number;
+  colConcepto?: number;
+  colEnero?: number;
+  colTotal?: number;
+  celdaMes?: string;
+  rows?: PlantillaPreviewRow[];
+}
+
+export interface PlantillaSummary {
+  id: number;
+  anio: number;
+  nombre: string;
+  archivo_nombre: string;
+  mes_corte: string;
+}
+
+export interface PlantillaApartado {
+  id: number;
+  plantilla_id: number;
+  orden: number;
+  nombre: string;
+  fila_excel_titulo: number;
+  fila_excel_total: number;
+}
+
+export interface PlantillaFila {
+  id: number;
+  plantilla_id: number;
+  apartado_id: number;
+  orden: number;
+  fila_excel: number;
+  numero_item: string;
+  concepto: string;
+  modo_total: 'SUM' | 'LAST';
+  m1: number;
+  m2: number;
+  m3: number;
+  m4: number;
+  m5: number;
+  m6: number;
+  m7: number;
+  m8: number;
+  m9: number;
+  m10: number;
+  m11: number;
+  m12: number;
+}
+
+export interface PlantillaDetail {
+  plantilla: {
+    id: number;
+    anio: number;
+    nombre: string;
+    archivo_nombre: string;
+    hoja_nombre: string;
+    fila_inicio: number;
+    col_num: number;
+    col_concepto: number;
+    col_enero: number;
+    col_total: number;
+    celda_mes: string;
+    mes_corte: string;
+    updated_at: string;
+  };
+  apartados: PlantillaApartado[];
+  filas: PlantillaFila[];
+}
+
 export interface DashboardSummary {
   currentYear: number;
   stats: {
@@ -320,6 +407,7 @@ declare global {
       };
       causas: {
         list: (filters?: { anio?: number | null; search?: string; estado?: string; delito?: string }) => Promise<Causa[]>;
+        delitosOptions: () => Promise<string[]>;
         checkDuplicate: (
           numeroCausa: string,
           excludeId?: number
@@ -378,6 +466,60 @@ declare global {
           anio: number,
           mesCorte?: string
         ) => Promise<{ ok: boolean; canceled?: boolean; filePath?: string }>;
+      };
+      plantilla: {
+        chooseFile: () => Promise<{ ok: boolean; canceled?: boolean; filePath?: string }>;
+        preview: (filePath: string, sheetName?: string, password?: string) => Promise<PlantillaPreviewResult>;
+        save: (payload: {
+          anio: number;
+          nombre: string;
+          filePath: string;
+          password?: string;
+          hojaNombre: string;
+          filaInicio: number;
+          colNum: number;
+          colConcepto: number;
+          colEnero: number;
+          colTotal: number;
+          celdaMes: string;
+          mesCorte: string;
+          conservarValores: boolean;
+          rows: Array<{
+            rowNumber: number;
+            numCol: string;
+            concepto: string;
+            type: 'data' | 'section' | 'total' | 'skip';
+            sectionName?: string;
+            modoTotal?: 'SUM' | 'LAST';
+            meses: number[];
+          }>;
+        }) => Promise<{ ok: boolean; plantillaId?: number; apartadosCount?: number; filasCount?: number; error?: string }>;
+        list: () => Promise<PlantillaSummary[]>;
+        getByYear: (anio: number) => Promise<PlantillaDetail | null>;
+        updateCell: (filaId: number, monthIndex: number, value: number) => Promise<{ ok: boolean }>;
+        updateRowMeta: (
+          filaId: number,
+          updates: { concepto?: string; modo_total?: 'SUM' | 'LAST' }
+        ) => Promise<{ ok: boolean }>;
+        addRow: (
+          plantillaId: number,
+          apartadoId: number,
+          concepto: string,
+          numeroItem?: string
+        ) => Promise<{ ok: boolean; id?: number }>;
+        deleteRow: (filaId: number) => Promise<{ ok: boolean }>;
+        renameApartado: (apartadoId: number, nombre: string) => Promise<{ ok: boolean }>;
+        updateMesCorte: (plantillaId: number, mesCorte: string) => Promise<{ ok: boolean }>;
+        cloneToYear: (
+          sourceAnio: number,
+          targetAnio: number,
+          resetValues?: boolean
+        ) => Promise<{ ok: boolean; error?: string }>;
+        delete: (plantillaId: number) => Promise<{ ok: boolean }>;
+        exportExcel: (
+          anio: number,
+          mesCorte: string
+        ) => Promise<{ ok: boolean; canceled?: boolean; filePath?: string; error?: string }>;
       };
       exportExcel: {
         libroGobierno: (filters?: { anio?: number | null; search?: string; estado?: string; delito?: string }) => Promise<{

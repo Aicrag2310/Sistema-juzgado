@@ -1,5 +1,5 @@
 import path from 'path';
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
 import { localDb } from './db/database';
 import { hashPassword, verifyPassword } from './db/auth';
 import { normalizeCausaKey, normalizeTextKey, validateDateOrder, validateTimeOrder } from './db/validators';
@@ -12,18 +12,37 @@ import {
 } from './export/excelExporter';
 import { calculateEstadisticaMensual } from './export/estadisticaCalculator';
 import { exportPenalesOralesExcel } from './export/penalesOralesExporter';
+import {
+  addRowToApartado,
+  clonePlantillaToYear,
+  deletePlantilla,
+  deletePlantillaRow,
+  exportPlantillaFilledExcel,
+  getPlantillaByYear,
+  getPlantillasList,
+  previewPlantillaExcel,
+  renameApartado,
+  SavePlantillaPayload,
+  savePlantillaToDb,
+  updatePlantillaCell,
+  updatePlantillaMesCorte,
+  updatePlantillaRowMeta,
+} from './export/plantillaEstadisticaService';
 import { importExcelsFromFolder } from './import/excelImporter';
 import { checkForUpdates, downloadAndInstallUpdate, getAppVersion } from './updater/updateService';
 
 let mainWindow: BrowserWindow | null = null;
 
 function createWindow(): void {
+  Menu.setApplicationMenu(null);
   const iconPath = path.join(__dirname, '..', 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
   mainWindow = new BrowserWindow({
     width: 1380,
     height: 880,
     minWidth: 1024,
     minHeight: 680,
+    show: false,
+    autoHideMenuBar: true,
     icon: iconPath,
     title: 'Sistema de Gestión Judicial — Distrito XI, Colotlán, Jalisco',
     webPreferences: {
@@ -31,6 +50,13 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
     },
+  });
+
+  mainWindow.setMenuBarVisibility(false);
+  mainWindow.once('ready-to-show', () => {
+    if (!mainWindow) return;
+    mainWindow.maximize();
+    mainWindow.show();
   });
 
   if (process.env.VITE_DEV_SERVER_URL) {
@@ -683,6 +709,17 @@ function registerHandlers(): void {
   // === CAUSAS ===
   ipcMain.handle('causas:list', (_evt, filters) => getCausaListQuery(filters || {}));
 
+  ipcMain.handle('causas:delitosOptions', () => {
+    const rows = localDb.queryAll<{ d: string }>(
+      `SELECT DISTINCT UPPER(TRIM(delito)) AS d FROM (
+         SELECT valor AS delito FROM catalogos WHERE tipo = 'delito' AND activo = 1
+         UNION
+         SELECT delito FROM causas WHERE delito IS NOT NULL AND TRIM(delito) != ''
+       ) ORDER BY d ASC`
+    );
+    return rows.map((r) => r.d).filter(Boolean);
+  });
+
   ipcMain.handle('causas:checkDuplicate', (_evt, { numeroCausa, excludeId }: { numeroCausa: string; excludeId?: number }) => {
     const dup = findDuplicateCausa(numeroCausa, Number(excludeId || 0));
     return dup ? { exists: true, causa: dup } : { exists: false };
@@ -1322,6 +1359,80 @@ function registerHandlers(): void {
     if (res.canceled || !res.filePath) return { ok: false, canceled: true };
     const data = calculateEstadisticaMensual(anio, mesCorte || 'ANUAL');
     await exportPenalesOralesExcel(data, res.filePath);
+    return { ok: true, filePath: res.filePath };
+  });
+
+  // === PLANTILLA OFICIAL DE ESTADÍSTICA (6.- PENALES ORALES) ===
+  ipcMain.handle('plantilla:chooseFile', async () => {
+    const res = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Seleccionar plantilla oficial de Excel (ej. 6.- PENALES ORALES.xlsx)',
+      filters: [{ name: 'Archivo de Excel', extensions: ['xlsx', 'xlsm'] }],
+      properties: ['openFile'],
+    });
+    if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true };
+    return { ok: true, filePath: res.filePaths[0] };
+  });
+
+  ipcMain.handle(
+    'plantilla:preview',
+    async (_evt, { filePath, sheetName, password }: { filePath: string; sheetName?: string; password?: string }) => {
+      return previewPlantillaExcel(filePath, sheetName, password || '');
+    }
+  );
+
+  ipcMain.handle('plantilla:save', async (_evt, payload: SavePlantillaPayload) => {
+    return savePlantillaToDb(payload);
+  });
+
+  ipcMain.handle('plantilla:list', () => getPlantillasList());
+
+  ipcMain.handle('plantilla:getByYear', (_evt, anio: number) => getPlantillaByYear(anio));
+
+  ipcMain.handle(
+    'plantilla:updateCell',
+    (_evt, { filaId, monthIndex, value }: { filaId: number; monthIndex: number; value: number }) =>
+      updatePlantillaCell(filaId, monthIndex, value)
+  );
+
+  ipcMain.handle(
+    'plantilla:updateRowMeta',
+    (_evt, { filaId, updates }: { filaId: number; updates: { concepto?: string; modo_total?: 'SUM' | 'LAST' } }) =>
+      updatePlantillaRowMeta(filaId, updates)
+  );
+
+  ipcMain.handle(
+    'plantilla:addRow',
+    (_evt, { plantillaId, apartadoId, concepto, numeroItem }: { plantillaId: number; apartadoId: number; concepto: string; numeroItem?: string }) =>
+      addRowToApartado(plantillaId, apartadoId, concepto, numeroItem || '')
+  );
+
+  ipcMain.handle('plantilla:deleteRow', (_evt, filaId: number) => deletePlantillaRow(filaId));
+
+  ipcMain.handle('plantilla:renameApartado', (_evt, { apartadoId, nombre }: { apartadoId: number; nombre: string }) =>
+    renameApartado(apartadoId, nombre)
+  );
+
+  ipcMain.handle('plantilla:updateMesCorte', (_evt, { plantillaId, mesCorte }: { plantillaId: number; mesCorte: string }) =>
+    updatePlantillaMesCorte(plantillaId, mesCorte)
+  );
+
+  ipcMain.handle(
+    'plantilla:cloneToYear',
+    (_evt, { sourceAnio, targetAnio, resetValues }: { sourceAnio: number; targetAnio: number; resetValues?: boolean }) =>
+      clonePlantillaToYear(sourceAnio, targetAnio, resetValues !== false)
+  );
+
+  ipcMain.handle('plantilla:delete', (_evt, plantillaId: number) => deletePlantilla(plantillaId));
+
+  ipcMain.handle('plantilla:exportExcel', async (_evt, { anio, mesCorte }: { anio: number; mesCorte: string }) => {
+    const res = await dialog.showSaveDialog(mainWindow!, {
+      title: 'Guardar Plantilla Oficial Llena en Excel',
+      defaultPath: path.join(app.getPath('desktop'), `6.-_PENALES_ORALES_${mesCorte}_${anio}.xlsx`),
+      filters: [{ name: 'Libro de Excel', extensions: ['xlsx'] }],
+    });
+    if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+    const out = await exportPlantillaFilledExcel(anio, mesCorte, res.filePath);
+    if (!out.ok) return out;
     return { ok: true, filePath: res.filePath };
   });
 

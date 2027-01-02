@@ -306,6 +306,63 @@ CREATE TABLE IF NOT EXISTS inventario (
   responsable TEXT DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS estadistica_plantillas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  anio INTEGER NOT NULL UNIQUE,
+  nombre TEXT NOT NULL,
+  archivo_nombre TEXT DEFAULT '',
+  hoja_nombre TEXT NOT NULL,
+  fila_inicio INTEGER NOT NULL DEFAULT 8,
+  col_num INTEGER NOT NULL DEFAULT 2,
+  col_concepto INTEGER NOT NULL DEFAULT 3,
+  col_enero INTEGER NOT NULL DEFAULT 4,
+  col_total INTEGER NOT NULL DEFAULT 16,
+  celda_mes TEXT DEFAULT 'O3',
+  mes_corte TEXT DEFAULT 'ENERO',
+  archivo_base64 TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS estadistica_apartados (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  plantilla_id INTEGER NOT NULL,
+  orden INTEGER NOT NULL DEFAULT 0,
+  nombre TEXT NOT NULL,
+  fila_excel_titulo INTEGER DEFAULT 0,
+  fila_excel_total INTEGER DEFAULT 0,
+  FOREIGN KEY (plantilla_id) REFERENCES estadistica_plantillas(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS estadistica_filas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  plantilla_id INTEGER NOT NULL,
+  apartado_id INTEGER NOT NULL,
+  orden INTEGER NOT NULL DEFAULT 0,
+  fila_excel INTEGER DEFAULT 0,
+  numero_item TEXT DEFAULT '',
+  concepto TEXT NOT NULL,
+  modo_total TEXT NOT NULL DEFAULT 'SUM',
+  m1 INTEGER NOT NULL DEFAULT 0,
+  m2 INTEGER NOT NULL DEFAULT 0,
+  m3 INTEGER NOT NULL DEFAULT 0,
+  m4 INTEGER NOT NULL DEFAULT 0,
+  m5 INTEGER NOT NULL DEFAULT 0,
+  m6 INTEGER NOT NULL DEFAULT 0,
+  m7 INTEGER NOT NULL DEFAULT 0,
+  m8 INTEGER NOT NULL DEFAULT 0,
+  m9 INTEGER NOT NULL DEFAULT 0,
+  m10 INTEGER NOT NULL DEFAULT 0,
+  m11 INTEGER NOT NULL DEFAULT 0,
+  m12 INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (plantilla_id) REFERENCES estadistica_plantillas(id) ON DELETE CASCADE,
+  FOREIGN KEY (apartado_id) REFERENCES estadistica_apartados(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_est_apartados_plantilla ON estadistica_apartados(plantilla_id);
+CREATE INDEX IF NOT EXISTS idx_est_filas_plantilla ON estadistica_filas(plantilla_id);
+CREATE INDEX IF NOT EXISTS idx_est_filas_apartado ON estadistica_filas(apartado_id);
+
 CREATE INDEX IF NOT EXISTS idx_causas_numero ON causas(numero_causa);
 CREATE INDEX IF NOT EXISTS idx_causas_anio ON causas(anio);
 CREATE INDEX IF NOT EXISTS idx_partes_causa ON partes(causa_id);

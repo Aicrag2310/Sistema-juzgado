@@ -31,6 +31,9 @@ interface LayoutProps {
   children: React.ReactNode;
 }
 
+// Cambiar a true cuando se quiera volver a mostrar el apartado Tutorial / Ayuda en el menú
+const SHOW_TUTORIAL_MENU = false;
+
 const NAV_ITEMS: Array<{ id: PageRoute; label: string; icon: React.FC<{ className?: string }> }> = [
   { id: 'dashboard', label: 'Índice General', icon: Home },
   { id: 'causas', label: 'Libro de Gobierno', icon: BookOpen },
@@ -44,7 +47,7 @@ const NAV_ITEMS: Array<{ id: PageRoute; label: string; icon: React.FC<{ classNam
   { id: 'catalogos', label: 'Catálogos y Jueces', icon: ListChecks },
   { id: 'respaldos', label: 'Respaldos e Importar Excel', icon: HardDriveDownload },
   { id: 'configuracion', label: 'Configuración', icon: Settings },
-  { id: 'tutorial', label: 'Tutorial / Ayuda', icon: HelpCircle },
+  ...(SHOW_TUTORIAL_MENU ? [{ id: 'tutorial' as PageRoute, label: 'Tutorial / Ayuda', icon: HelpCircle }] : []),
 ];
 
 export const Layout: React.FC<LayoutProps> = ({
@@ -114,9 +117,9 @@ export const Layout: React.FC<LayoutProps> = ({
           sidebarOpen ? 'w-64' : 'w-0'
         }`}
       >
-        <div className="flex w-64 items-center justify-between border-b border-white/10 px-4 py-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center">
+        <div className="flex w-64 items-center justify-between border-b border-white/10 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center">
               <img src="./logo.png" alt="FSGA" className="h-full w-full object-contain drop-shadow-sm" />
             </div>
             <div className="min-w-0">
@@ -133,7 +136,7 @@ export const Layout: React.FC<LayoutProps> = ({
           </button>
         </div>
 
-        <nav className="w-64 flex-1 space-y-1 overflow-y-auto p-3">
+        <nav className="no-scrollbar w-64 flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = route === item.id || (route === 'expediente' && item.id === 'causas');
@@ -141,7 +144,7 @@ export const Layout: React.FC<LayoutProps> = ({
               <button
                 key={item.id}
                 onClick={() => onNavigate(item.id)}
-                className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2 text-left text-xs font-semibold transition ${
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-1.5 text-left text-xs font-semibold transition ${
                   active
                     ? 'bg-white text-brand-900 shadow-sm'
                     : 'text-white/80 hover:bg-white/10 hover:text-white'
@@ -154,8 +157,8 @@ export const Layout: React.FC<LayoutProps> = ({
           })}
         </nav>
 
-        <div className="w-64 border-t border-white/10 p-3">
-          <div className="mb-2 flex items-center justify-between rounded-xl bg-white/10 px-3 py-2 text-xs">
+        <div className="w-64 border-t border-white/10 px-3 py-2.5">
+          <div className="mb-1.5 flex items-center justify-between rounded-xl bg-white/10 px-3 py-1.5 text-xs">
             <div className="min-w-0">
               <p className="truncate font-semibold text-white">{user.nombre}</p>
               <p className="truncate text-[11px] text-white/70">@{user.username} · {companyName}</p>
@@ -170,7 +173,7 @@ export const Layout: React.FC<LayoutProps> = ({
           </div>
           <button
             onClick={onLogout}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-white/90 transition hover:bg-rose-600 hover:text-white"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-semibold text-white/90 transition hover:bg-rose-600 hover:text-white"
           >
             <LogOut className="h-4 w-4" />
             Cerrar Sesión
